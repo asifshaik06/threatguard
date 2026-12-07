@@ -29,7 +29,17 @@ The platform operates in an isolated environment using a local AWS emulator (`mo
 - [17. Independent Verification and Rollback](#17-independent-verification-and-rollback)
 - [18. Security Posture Scoring](#18-security-posture-scoring)
 - [19. Tamper-Evident Audit Ledger](#19-tamper-evident-audit-ledger)
-- [20. FinOps Cost Intelligence and Demo Scenario](#20-finops-cost-intelligence-and-demo-scenario)
+- [20. FinOps Cost Intelligence and Cloud Cost Optimization](#20-finops-cost-intelligence-and-cloud-cost-optimization)
+  - [20.1 FinOps Overview](#201-finops-overview)
+  - [20.2 FinOps Architecture Diagram](#202-finops-architecture-diagram)
+  - [20.3 FinOps Workflow](#203-finops-workflow)
+  - [20.4 Cost Calculation Methodology](#204-cost-calculation-methodology)
+  - [Cloud Cost Optimization: Before vs After](#cloud-cost-optimization-before-vs-after)
+  - [20.5 FinOps Dashboard Visualization](#205-finops-dashboard-visualization)
+  - [20.6 FinOps Component Architecture](#206-finops-component-architecture)
+  - [20.7 User Workflow](#207-user-workflow)
+  - [20.8 Operator-Controlled FinOps Demo Scenario](#208-operator-controlled-finops-demo-scenario)
+  - [20.9 Limitations and Assumptions](#209-limitations-and-assumptions)
 - [21. Operator Authentication and Access Control](#21-operator-authentication-and-access-control)
 - [22. Installation and Configuration](#22-installation-and-configuration)
 - [23. Running the Application](#23-running-the-application)
@@ -241,7 +251,6 @@ threatguard/
 |   |-- docs/
 |   |-- quality/
 |   |-- security/
-|   |-- testing/
 |-- static/                     # Single-page application frontend
 |   |-- index.html
 |   |-- charts.js
@@ -531,31 +540,349 @@ The audit interface provides an automated verification tool that traverses the c
 
 ---
 
-## 20. FinOps Cost Intelligence and Demo Scenario
+## 20. FinOps Cost Intelligence and Cloud Cost Optimization
 
-ThreatGuard extends cloud posture governance into FinOps cost analysis through the `backend/cost/` engine (`inventory.py`, `pricing.py`, `estimator.py`, `optimizer.py`, `remediation.py`, `reports.py`, `demo_scenario.py`, and `api.py`).
+ThreatGuard extends cloud posture governance into Cloud Financial Operations (FinOps) through the `backend/cost/` subsystem (`inventory.py`, `pricing.py`, `pricing_dataset.json`, `estimator.py`, `optimizer.py`, `remediation.py`, `reports.py`, `demo_scenario.py`, and `api.py`), integrated directly with `SOCStore`, `StateStore`, and the `#cost` and `#lab` frontend views (`static/views.js`, `static/charts.js`).
 
-### 20.1 Resource-Level Cost Estimation and Explicit Statuses
+### 20.1 FinOps Overview
 
-`collect_resource_inventory()` queries only verified local Moto/AWS operations across **EC2**, **EBS**, **S3**, **IAM**, **CloudTrail**, and **STS** (excluding terminated EC2 instances and deleted EBS volumes), and `pricing.py` matches observed attributes against `backend/cost/pricing_dataset.json` (`2026.11-aws-finops-v1`, region `us-east-1`). Every estimated resource and service receives an explicit estimation classification:
+**Cloud FinOps** is the operational practice of bringing financial accountability, cost visibility, and engineering discipline to variable cloud infrastructure spend. Rather than treating cloud costs as an opaque post-billing finance report, FinOps connects live infrastructure configuration and usage assumptions directly to engineering decisions.
 
-- **`Calculated`:** Rate applied directly to observed capacity or byte volume (for example, provisioned EBS GB-month or observed S3 object bytes).
-- **`Estimate based on assumptions`:** Cost derived from configured monthly runtime assumptions (default `730` hours/month for running EC2 instances).
-- **`Zero usage observed` / `Zero eligible spend`:** Resource exists in Moto with zero billable runtime or zero stored bytes (for example, empty baseline S3 buckets or stopped EC2 compute).
-- **`Governance only`:** IAM principals and policies do not receive fabricated direct AWS infrastructure compute/storage charges.
-- **`Pricing unavailable` / `Resource unavailable`:** Missing rate or unavailable service metadata is flagged explicitly rather than silently masquerading as zero cost.
+Continuous cloud cost monitoring is essential because cloud waste accumulates silently through unattached storage volumes, idle or oversized compute instances, unlifecycle-managed object storage, and untagged resources with no accountable owner.
 
-> **Estimation Notice:** All monetary figures reported by Cost Intelligence are configurable pricing-based estimates derived from `backend/cost/pricing_dataset.json` and configured monthly operating-hour assumptions — **they are not actual AWS billing invoices, Cost Explorer charges, or real CloudWatch utilization telemetry**.
+ThreatGuard's FinOps module addresses this alongside cloud security monitoring:
 
-### 20.2 Optimization Findings and In-Dashboard Reports
+- **Shared Cloud Inventory and Governance:** Both security posture checks and FinOps cost estimation inspect the same AWS/Moto estate (`EC2`, `EBS`, `S3`, `IAM`, `CloudTrail`, and `STS`) via `backend/aws_guard.py`. Unmonitored, orphaned, or untagged assets simultaneously create security blind spots (for example, unencrypted or untracked EBS volumes and versioned S3 buckets without retention bounds) and recurring financial waste.
+- **Unnecessary Expenditure Detection:** `backend/cost/optimizer.py` inspects estimated inventory rows and cross-resource relationships (such as stopped EC2 instances retaining attached EBS storage) to surface concrete waste patterns (`FIN-*` findings), explicitly separating **`confirmed`** configuration waste from **`inferred`** opportunities that depend on external CPU/RAM telemetry.
+- **Actionable Optimization Recommendations:** Each finding pairs supporting JSON evidence with a specific remediation action, implementation risk level, and explicit savings basis, and can be staged into ThreatGuard's Human-in-the-Loop (HITL) remediation queue (`SOCStore`).
+- **Transparent Potential vs. Realized Savings:** Users can inspect baseline monthly/annual spend, deduplicated potential savings, post-optimization target cost, and independently verified **realized savings** without conflating engineering estimates with actual AWS invoices.
 
-`optimizer.py` classifies optimization findings into **`confirmed`** (directly observed configuration waste, such as an `available` unattached EBS volume or missing FinOps ownership tags) and **`inferred`** (opportunities pending external utilization validation, such as EC2 rightsizing or S3 lifecycle transitions) while deduplicating overlapping savings.
+### 20.2 FinOps Architecture Diagram
 
-`reports.py` builds full **11-section Cost Optimization Reports** persisted as immutable JSON snapshots in the SQLite `cost_reports` table (`Report Information`, `Executive Summary`, `Cost Overview`, `Service-Wise Cost Analysis`, `Resource-Level Analysis`, `Cost Optimization Findings`, `Optimization Recommendations`, `Before-and-After Cost Comparison`, `Remediation Summary`, `Final Assessment`, and `Methodology and Limitations`). Reports are strictly rendered inside the dashboard (both structured responsive tables and plain-text narrative view, with a collapsible Report History header above full-width report details) and expose **no PDF, CSV, or external export endpoints**.
+The diagram below shows the implemented FinOps architecture in ThreatGuard alongside external AWS telemetry/billing sources that are not available in the local Moto simulator.
 
-### 20.3 Operator-Controlled FinOps Demo Scenario
+```mermaid
+flowchart TD
+    subgraph SIM["Cloud Environment and Safety Guard (Implemented)"]
+        MOTO["Local Moto AWS Simulator<br/>http://127.0.0.1:5000"]
+        GUARD["backend/aws_guard.py<br/>get_aws_client(), is_live_aws(), is_dry_run()"]
+        MOTO --> GUARD
+    end
 
-Default `safe_setup()` initializes only minimal baseline simulator assets (two empty S3 buckets, one IAM user, one CloudTrail trail, and one EC2 security group), yielding a verified `USD 0.00` monthly estimate. To demonstrate end-to-end FinOps analysis and remediation, operators can optionally load the **FinOps Demo Scenario** (`#lab` -> **FinOps Demo Scenario**):
+    subgraph EXT["External AWS Telemetry (Unavailable in Moto / Proposed)"]
+        CW["AWS CloudWatch CPU & RAM Metrics<br/>(Not simulated in Moto)"]
+        CUR["AWS Cost & Usage Report / Cost Explorer<br/>(Not simulated in Moto)"]
+    end
+
+    subgraph ENGINE["FinOps Processing Pipeline: backend/cost/ (Implemented)"]
+        INV["inventory.py<br/>collect_resource_inventory()"]
+        PRICE["pricing.py + pricing_dataset.json<br/>PricingCatalog (2026.11-aws-finops-v1)"]
+        EST["estimator.py<br/>estimate_infrastructure_costs()"]
+        UTIL["Utilization & Telemetry Context<br/>utilization_metrics='unavailable' + cloudtrail_summary"]
+        OPT["optimizer.py<br/>analyze_cost_optimizations() -> FIN-* Findings"]
+        RPT["reports.py<br/>build_cost_intelligence_snapshot() & generate_cost_report()"]
+        DEMO["demo_scenario.py<br/>load / inspect / reset finops-demo"]
+
+        GUARD --> INV
+        CW -.->|"External validation needed for inferred EC2 rightsizing"| UTIL
+        CUR -.->|"Not used; local catalog substituted"| PRICE
+        INV --> EST
+        INV --> UTIL
+        PRICE --> EST
+        EST --> OPT
+        UTIL --> OPT
+        PRICE --> OPT
+        EST --> RPT
+        OPT --> RPT
+        GUARD --> DEMO
+    end
+
+    subgraph GOV["Governance, Persistence, and HITL Remediation (Implemented)"]
+        REM["remediation.py + backend/soc/api.py<br/>create_cost_remediation_task(), build_cost_executor_and_verifier()"]
+        SOC["SOCStore (Pending -> Approved -> Applied -> Verified PASS)"]
+        SQLITE["StateStore (SQLite WAL)<br/>cost_reports & SHA-256 audit ledger"]
+        OPT --> REM
+        REM --> SOC
+        SOC -->|"Verified PASS"| RPT
+        RPT --> SQLITE
+    end
+
+    subgraph UI["Flask REST API & Dashboard Visualization (Implemented)"]
+        API["backend/cost/api.py<br/>/api/cost/overview, /pricing, /reports, /demo-scenario"]
+        DASH["static/views.js & static/charts.js<br/>#overview Card, #cost Workspace, #lab Demo, ECharts cost_services"]
+        RPT --> API
+        SQLITE --> API
+        DEMO --> API
+        API --> DASH
+    end
+```
+
+### 20.3 FinOps Workflow
+
+ThreatGuard executes a deterministic nine-step pipeline orchestrated by `build_cost_intelligence_snapshot()` and `generate_cost_report()` in `backend/cost/reports.py`:
+
+```mermaid
+flowchart LR
+    S1["1. Resource Discovery<br/>aws_guard + boto3"] --> S2["2. Inventory Normalization<br/>collect_resource_inventory()"]
+    S2 --> S3["3. Pricing Retrieval<br/>load_pricing_catalog()"]
+    S3 --> S4["4. Monthly Cost Estimation<br/>estimate_infrastructure_costs()"]
+    S4 --> S5["5. Utilization & Context Check<br/>CloudTrail + Metric Gaps"]
+    S5 --> S6["6. Idle & Waste Detection<br/>analyze_cost_optimizations()"]
+    S6 --> S7["7. Recommendation Generation<br/>FIN-* Findings & Evidence"]
+    S7 --> S8["8. Deduplicated Savings Calc<br/>Before vs After + Realized"]
+    S8 --> S9["9. Dashboard & Report Render<br/>#cost UI & SQLite Snapshot"]
+```
+
+| Step | Stage | Module / Function | Input | Processing Logic | Output |
+| :-: | :--- | :--- | :--- | :--- | :--- |
+| **1** | **Cloud Resource Discovery** | `backend/aws_guard.py` (`is_simulator_available`, `get_aws_client`, `resolve_account_id`) | Target regions (`DEFAULT_REGIONS = ["us-east-1"]`) and optional injected test clients | Probes Moto TCP port `5000`; creates timeout-bounded `boto3` clients (`sts`, `ec2`, `s3`, `iam`, `cloudtrail`) with loopback endpoint validation | Authenticated simulator or guarded AWS service clients and account ID |
+| **2** | **Resource Inventory Collection** | `backend/cost/inventory.py` (`collect_resource_inventory`) | Active `boto3` clients, `StateStore`, `IAMCapabilityGraph` | Queries `sts:GetCallerIdentity`, `ec2:DescribeInstances` (excluding `terminated`), `ec2:DescribeVolumes` (excluding `deleted`), `s3:ListBuckets` / `GetBucketLocation` / `ListObjectsV2` / `GetBucketVersioning` / `GetBucketLifecycleConfiguration` / `GetBucketTagging` / `GetPublicAccessBlock`, `iam:ListUsers` / `ListRoles` / `ListPolicies`, and `cloudtrail:DescribeTrails` / `GetTrailStatus` | Normalized `inventory` dict containing `resources`, `service_availability`, `iam_graph_relationships`, and `cloudtrail_summary` |
+| **3** | **Pricing Information Retrieval** | `backend/cost/pricing.py` (`load_pricing_catalog`, `PricingCatalog.lookup`) | `backend/cost/pricing_dataset.json` (or `CG_PRICING_DATASET_PATH` / `override_data`) | Loads regional pricing rules (`dataset_version`: `2026.11-aws-finops-v1`, `effective_date`: `2026-11-01`) and builds `(service, resource_type, region)` lookup index with `global` fallback for IAM | Indexed `PricingCatalog` with `unit_price`, `pricing_unit`, `pricing_source`, `downsize_target`, and `default_assumptions` |
+| **4** | **Monthly Cost Estimation** | `backend/cost/estimator.py` (`estimate_resource_cost`, `estimate_infrastructure_costs`) | Normalized `inventory`, `PricingCatalog`, `operating_hours_per_month` (default `730.0`), optional service/region filters | Computes monthly and annual estimates per resource and aggregates `service_breakdown` across `ec2`, `ebs`, `s3`, `iam`, `cloudtrail`; flags missing metadata or pricing explicitly | `estimation` dict with `total_monthly_cost`, `total_annual_cost`, `service_breakdown`, and per-resource `cost_status` |
+| **5** | **Resource Utilization Analysis** | `backend/cost/inventory.py`, `backend/cost/estimator.py` | EC2 state, EBS attachments, S3 `ListObjectsV2` byte counts, `StateStore` CloudTrail events (up to `300`) | Separates directly observed storage/state (`total_bytes`, `size_gb`, `Attachments`, `State`) from unsimulated runtime utilization (`utilization_metrics = "unavailable"`) and records `"Missing CloudTrail events do not prove a resource is idle."` | `observed_properties`, `estimated_usage`, and `utilization_telemetry_available` flags on each resource |
+| **6** | **Idle & Underutilized Detection** | `backend/cost/optimizer.py` (`analyze_cost_optimizations`) | `inventory`, `estimation`, `PricingCatalog`, full un-filtered resource pool | Detects `available` unattached EBS volumes, `stopped` EC2 instances carrying attached EBS volumes, running EC2 instances with a lower-cost `downsize_target`, S3 buckets missing lifecycle rules (and versioned buckets lacking noncurrent expiration), and untagged resources | Classified `findings` (`FIN-*`) tagged `confirmed` or `inferred` with `supporting_evidence` JSON |
+| **7** | **Recommendation Generation** | `backend/cost/optimizer.py`, `backend/cost/remediation.py` (`create_cost_remediation_task`) | Detected `FIN-*` findings | Attaches `recommended_action`, `remediation_action_type`, `proposed_change`, `savings_basis`, and `risk_of_implementation` (`Low`/`Medium`); optionally stages `RemediationTask` into `SOCStore` | Structured optimization recommendations ready for HITL review |
+| **8** | **Potential & Realized Savings Calc** | `backend/cost/optimizer.py`, `backend/cost/remediation.py` (`summarize_cost_remediations`) | `findings` and `SOCStore.list_remediation_tasks()` | Deduplicates per-resource findings via `max(estimated_monthly_savings)` per `service:resource_id`, caps total potential savings at `current_monthly`, and sums `realized_monthly_savings` strictly from `Verified` + `PASS` `FIN-*` tasks | `cost_comparison` (`current`, `potential_monthly_savings`, `potential_annual_savings`, `optimized_estimated_monthly_cost`, `percentage_reduction`, `realized_monthly_savings`) |
+| **9** | **Dashboard Visualization & Reporting** | `backend/cost/api.py`, `backend/cost/reports.py`, `static/views.js`, `static/charts.js` | Snapshot and persisted 11-section JSON reports in SQLite `cost_reports` | Exposes REST endpoints (`/api/cost/*`) consumed by `#overview`, `#cost`, and `#lab` views and renders ECharts `B.cost_services` horizontal bar chart plus structured/narrative reports | Live KPIs, resource/service tables, findings cards, comparison metrics, and persisted report history |
+
+### 20.4 Cost Calculation Methodology
+
+All cost calculations are implemented deterministically in `backend/cost/estimator.py`, `backend/cost/optimizer.py`, `backend/cost/remediation.py`, and `backend/cost/reports.py` using rates from `backend/cost/pricing_dataset.json` (`2026.11-aws-finops-v1`).
+
+#### A. Resource Pricing and Monthly/Annual Cost Formulas
+
+Let $p(s, t, r)$ denote the unit price returned by `PricingCatalog.lookup(service, resource_type, region)` in `USD`:
+
+1. **EC2 Compute (`service == "ec2"`):**
+   - **Running instance (`state == "running"`):** Uses the configured operating-hours assumption $H \in [0, 744]$ (default $H = 730.0$ hours/month continuous, or $H = 160.0$ business hours selectable in UI/API), classified as `Estimate based on assumptions`:
+
+   $$\text{Monthly Cost}_{\text{EC2}} = \text{round}\big(p(\text{ec2}, \text{instanceType}, r) \times H,\; 4\big)$$
+
+   - **Stopped or terminated instance:** Classified as `Zero usage observed` with `0.0` compute hours (`USD 0.0000/month`). Attached EBS volumes are priced independently under `ebs`.
+
+2. **EBS Block Storage (`service == "ebs"`):**
+   - Priced from provisioned volume size $S_{\text{GB}}$ (`size_gb`) and regional volume type (`gp2`, `gp3`, `io1`, `io2`, `st1`, `sc1`, `standard`), classified as `Calculated` (or `Zero usage observed` if $S_{\text{GB}} \le 0$):
+
+   $$\text{Monthly Cost}_{\text{EBS}} = \text{round}\big(S_{\text{GB}} \times p(\text{ebs}, \text{volumeType}, r),\; 4\big)$$
+
+3. **S3 Object Storage (`service == "s3"`):**
+   - Priced strictly from observed object byte totals returned by `s3:ListObjectsV2` grouped by `StorageClass`, using $\text{BYTES PER GB} = 1024^3 = 1{,}073{,}741{,}824$:
+
+   $$\text{Monthly Cost}_{\text{S3}} = \text{round}\left(\text{round}\left(\sum_{c \in \text{classes}} \frac{\text{bytes}_c}{1024^3} \times p(\text{s3}, c, r),\; 6\right),\; 4\right)$$
+
+   - Empty buckets (`total_bytes == 0`) receive `USD 0.0000/month` (`Zero usage observed`). Unsimulated S3 PUT/GET request fees and cross-region data transfer are excluded.
+
+4. **IAM and CloudTrail (`service in {"iam", "cloudtrail"}`):**
+   - IAM identities (`identity`, `global`) and first regional CloudTrail management-event trails (`management-trail`) carry `unit_price = 0.0000` (`USD 0.0000/month`). CloudTrail S3 delivery storage is priced under the target S3 bucket.
+
+5. **Annual and Reporting-Period Projections:**
+   - Annualized cost for any priced resource or portfolio total:
+
+   $$\text{Annual Cost} = \text{round}(\text{Monthly Cost} \times 12.0,\; 4)$$
+
+   - Period-scaled cost in `reports.py` and `/api/cost/overview` multiplies `total_monthly_cost` by `period_months` (`monthly = 1.0`, `quarterly = 3.0`, `annual = 12.0`).
+
+6. **Explicit Unavailability Handling:**
+   - When `size_gb` is missing, `total_bytes` is `None` (`storage_unknown`), or `PricingCatalog.lookup()` returns `None`, `estimated_monthly_cost` is set to `None` with `cost_status` set to `Resource unavailable` or `Pricing unavailable` rather than fabricating `USD 0.00`.
+
+#### B. Utilization Assessment and Idle/Waste Identification
+
+Moto does not emit CloudWatch CPU, memory, network, or disk I/O time series. Accordingly:
+
+- Every EC2 row explicitly sets `observed_properties["utilization_metrics"] = "unavailable"` and `estimated_usage["utilization_telemetry_available"] = False`.
+- S3 and EBS rows mark directly queried storage (`total_bytes`, `size_gb`, `Attachments`) while excluding unsimulated request/IOPS surcharges.
+- `cloudtrail_summary` reads up to `300` recent events from `StateStore.get_telemetry_events(limit=300)` as behavioral context, accompanied by the explicit invariant: `"Missing CloudTrail events do not prove a resource is idle."`
+- Idle and waste detection in `backend/cost/optimizer.py` therefore evaluates five deterministic rules:
+
+| Finding ID Pattern | Condition Inspected | Classification | Savings Formula Implemented | Savings Status |
+| :--- | :--- | :--- | :--- | :--- |
+| `FIN-EBS-UNATTACHED-<id>` | EBS `state == "available"` and `attachments == 0` | `confirmed` | `100%` of volume `estimated_monthly_cost` | `Calculated` |
+| `FIN-EC2-STOPPED-EBS-<id>` | EC2 `state == "stopped"` with `attached_volume_ids` | `inferred` | Sum of attached EBS volumes' `estimated_monthly_cost` | `Calculated` / `Zero eligible spend` |
+| `FIN-EC2-OVERSIZED-<id>` | EC2 `state == "running"` with lower-priced `downsize_target` | `inferred` | `(cur_price - target_price) * hours` | `Estimate based on assumptions` |
+| `FIN-S3-LIFECYCLE-<bucket>` | S3 `has_lifecycle is False` | `confirmed` (`0 B`) / `inferred` (`> 0 B`) | `(std_bytes / 1024^3) * (p_STANDARD - p_STANDARD_IA)` | `Estimate based on assumptions` / `Zero eligible spend` |
+| `FIN-S3-VERSION-RETENTION-<bucket>` | S3 `versioning == "Enabled"` and `has_lifecycle is False` | `confirmed` | `0.0` (noncurrent version bytes not separated by `ListObjectsV2`) | `Governance only` |
+| `FIN-TAG-MISSING-<SVC>-<id>` | EC2, EBS, or S3 lacks `Owner`, `CostCenter`, `Environment`, or `Project` tag | `confirmed` | `0.0` (cost allocation governance improvement) | `Governance only` |
+
+#### C. Potential Savings, After-Cost, and Realized Savings Formulas
+
+In `backend/cost/optimizer.py` (`analyze_cost_optimizations`), overlapping findings on the same resource are deduplicated before portfolio aggregation:
+
+1. **Per-Resource Deduplication:** For each key `k = f"{service}:{resource_id}"`:
+
+$$\text{Savings}(k) = \max_{f \in \text{Findings}(k)} \text{Estimated Monthly Savings}(f)$$
+
+2. **Total Potential Monthly Savings (Capped at Current Monthly Cost):**
+
+$$\text{Potential Monthly Savings} = \text{round}\!\left(\min\!\left(\text{Current Monthly Cost},\; \sum_{k} \text{Savings}(k)\right),\; 4\right)$$
+
+3. **Potential Annual Savings:**
+
+$$\text{Potential Annual Savings} = \text{round}(\text{Potential Monthly Savings} \times 12.0,\; 4)$$
+
+4. **Optimized Estimated Monthly Cost:**
+
+$$\text{Optimized Monthly Cost} = \text{round}\big(\max(0.0,\; \text{Current Monthly Cost} - \text{Potential Monthly Savings}),\; 4\big)$$
+
+5. **Cost Reduction Percentage:**
+
+$$\text{Cost Reduction (\%)} = \begin{cases} \text{round}\!\left(\dfrac{\text{Potential Monthly Savings}}{\text{Current Monthly Cost}} \times 100.0,\; 2\right), & \text{if Current Monthly Cost} > 0 \\ 0.0, & \text{otherwise} \end{cases}$$
+
+6. **Realized Verified Savings (`backend/cost/remediation.py`):**
+
+$$\text{Realized Monthly Savings} = \text{round}\!\left(\sum_{t \in \mathcal{T}_{\text{FIN, PASS}}} \text{Estimated Monthly Savings}(t),\; 4\right)$$
+
+Where $\mathcal{T}_{\text{FIN, PASS}}$ contains only `FIN-*` (`cost_optimization`) tasks in `SOCStore` whose status is `Verified` and `verification_state` is `PASS`.
+
+#### D. Pricing Sources and Key Assumptions
+
+- **Pricing Source:** `backend/cost/pricing_dataset.json` (`dataset_version: "2026.11-aws-finops-v1"`, `effective_date: "2026-11-01"`, `currency: "USD"`) covering reference AWS On-Demand Linux EC2 hourly rates, EBS GB-month rates, S3 storage class GB-month rates, and `USD 0.00` IAM/CloudTrail direct rules across `us-east-1`, `us-west-2`, `eu-west-1`, and `ap-south-1`.
+- **Assumptions:** Default `730` continuous hours/month (`160` business hours optional); excludes data transfer, NAT/load balancer charges, EBS snapshot/extra IOPS surcharges, S3 API request fees, and Enterprise Support or Reserved/Savings Plan discounts.
+
+---
+
+### Cloud Cost Optimization: Before vs After
+
+This section demonstrates the complete before-and-after optimization lifecycle using ThreatGuard's deterministic **FinOps Demo Scenario** (`backend/cost/demo_scenario.py`, region `us-east-1`, `730` hours/month, pricing dataset `2026.11-aws-finops-v1`).
+
+> **Important Estimation & Simulation Notice:** All cost figures below are deterministic calculations produced by ThreatGuard's `estimator.py` and `optimizer.py` against local Moto simulator resources and `backend/cost/pricing_dataset.json` (`2026.11-aws-finops-v1`). They are **engineering estimates, not actual AWS Cost and Usage Report (CUR) invoices or Cost Explorer billing data**. Potential savings are **projected estimates, not guaranteed realized savings**. ThreatGuard **never deletes, stops, or modifies resources automatically**—every change requires human approval in `SOCStore`, explicit execution, and independent Moto state verification before `realized_monthly_savings` is credited.
+
+```mermaid
+flowchart LR
+    R["Cloud Resources<br/>Moto Inventory (EC2, EBS, S3, IAM, CloudTrail)"] --> E1["Initial Cost Estimation<br/>USD 78.3364/mo (USD 940.0368/yr)"]
+    E1 --> U["Utilization Analysis<br/>Observed State/Bytes + Missing CloudWatch Note"]
+    U --> I["Idle & Waste Detection<br/>Confirmed Waste vs Inferred Opportunities"]
+    I --> REC["Optimization Recommendations<br/>Delete Orphan EBS, Lifecycle S3, Review Stopped/Oversized EC2"]
+    REC --> E2["Recalculated Target Cost<br/>USD 31.1683/mo"]
+    E2 --> PS["Potential Savings<br/>USD 47.1681/mo (60.21% / USD 566.0172/yr)"]
+    PS -.->|"Optional HITL Approval + Execute + Independent PASS"| RS["Realized Verified Savings<br/>Credited per Verified Task"]
+```
+
+#### Stage 1: BEFORE OPTIMIZATION
+
+By default, `safe_setup()` initializes only minimal security baseline resources (`student-records-demo`, `student-records-demo-trail`, `user/intern-dev`, `main-trail`, and `web-sg`), resulting in an initial estimated spend of **`USD 0.0000/month`** (`0` stored bytes, `USD 0.00` IAM/CloudTrail direct fees).
+
+When an operator loads the optional **FinOps Demo Scenario** (`POST /api/cost/demo-scenario/load`, tagged `ThreatGuardScenario=finops-demo`), ThreatGuard provisions realistic billable resources in Moto (`us-east-1`, `730` hours/month):
+
+- **Estimated Baseline Monthly Cost:** **`USD 78.3364/month`** (`USD 940.0368/year`).
+- **Service-Wise Initial Breakdown:**
+  - **EC2 (`2` instances):** `USD 60.7360/month` (`77.53%` of spend) — driven by `finops-demo-compute-worker` (`t3.large`, `running` at `USD 0.0832/hr * 730h`), while `finops-demo-batch-standby` (`m5.large`, `stopped`) incurs `USD 0.0000/month` compute.
+  - **EBS (`4` volumes):** `USD 17.6000/month` (`22.47%` of spend) — `finops-demo-orphaned-vol` (`80 GB gp2`, unattached `available`, `USD 8.0000/mo`), `finops-demo-standby-data` (`100 GB gp3` attached to stopped `m5.large`, `USD 8.0000/mo`), `finops-demo-standby-root` (`8 GB gp2` attached to stopped `m5.large`, `USD 0.8000/mo`), and `finops-demo-worker-root` (`8 GB gp2` attached to running `t3.large`, `USD 0.8000/mo`).
+  - **S3 (`4` buckets total, `2` populated):** `USD 0.0004/month` (`< 0.01%` of spend) — `finops-demo-analytics-data` (`12,582,912` bytes = `0.011719 GB` in `STANDARD`, `USD 0.0003/mo`), `finops-demo-archive-logs` (`3,145,728` bytes = `0.002930 GB` in `STANDARD`, `USD 0.0001/mo`), plus `USD 0.0000/mo` for empty baseline buckets.
+  - **IAM & CloudTrail:** `USD 0.0000/month` (`0.00%`).
+- **Identified Unnecessary / At-Risk Expenditure:**
+  - **Confirmed Waste:** `finops-demo-orphaned-vol` (`80 GB gp2`, `available`, `0` attachments) wastes `USD 8.0000/month` (`100%` of its provisioned charge).
+  - **Inferred / Pending Validation:** Running `t3.large` has a `downsize_target` of `t3.medium` (`USD 30.3680/month` potential reduction pending external CPU/RAM check); stopped `m5.large` continues incurring `USD 8.8000/month` across its two attached EBS volumes (`8 GB gp2 + 100 GB gp3`); `finops-demo-analytics-data` lacks an S3 lifecycle transition policy (`USD 0.0001/month` tiering delta on `12 MiB`).
+  - **Governance Gaps (`USD 0.00` direct savings):** Missing ownership tags on `finops-demo-compute-worker`, `finops-demo-orphaned-vol`, `finops-demo-analytics-data`, and baseline buckets, plus missing `NoncurrentVersionExpiration` on versioned `finops-demo-analytics-data`.
+
+#### Stage 2: FINOPS ANALYSIS
+
+`analyze_cost_optimizations()` correlates inventory state, pricing catalog targets, and cross-resource EBS attachments:
+
+1. Flags `available` unattached EBS volume `finops-demo-orphaned-vol` as `confirmed` (`FIN-EBS-UNATTACHED-*`, `P1 High`, `delete_unattached_ebs_volume`).
+2. Cross-references `finops-demo-batch-standby` (`stopped`) against its `attached_volume_ids` (`finops-demo-standby-root`, `finops-demo-standby-data`) to attribute `USD 8.8000/month` in continuing storage cost (`FIN-EC2-STOPPED-EBS-*`, `inferred`, `P2 Medium`), staging `apply_ownership_tags` (`FinOpsReview=StoppedInstanceEBSReviewed`) rather than deleting attached volumes automatically.
+3. Looks up `downsize_target` (`t3.medium` at `USD 0.0416/hr`) for running `t3.large` (`USD 0.0832/hr`) to calculate `USD 30.3680/month` potential savings (`FIN-EC2-OVERSIZED-*`, `inferred`, `P2 Medium`, `rightsize_ec2_instance`), explicitly marking CPU/memory utilization as unavailable in Moto.
+4. Inspects `finops-demo-analytics-data` (`has_lifecycle=False`, `Versioning=Enabled`, `12,582,912` bytes `STANDARD`) to compute the `STANDARD` (`USD 0.0230`) to `STANDARD_IA` (`USD 0.0125`) tiering delta (`FIN-S3-LIFECYCLE-*`, `inferred`, `USD 0.0001/month`) plus a governance finding for noncurrent version expiration (`FIN-S3-VERSION-RETENTION-*`, `confirmed`, `USD 0.0000/month`).
+5. Deduplicates savings per `service:resource_id` so governance tag findings (`USD 0.00`) never inflate or double-count compute/storage savings.
+
+#### Stage 3: AFTER RECOMMENDED OPTIMIZATION
+
+Applying all cost-reducing recommendations (subject to external utilization validation for `inferred` findings and human approval in `SOCStore`) yields the following before-and-after projection:
+
+| Resource | Before Cost | Recommended Action | After Estimated Cost | Estimated Savings |
+|---|---:|---|---:|---:|
+| `finops-demo-compute-worker` (`EC2 t3.large`, `running`, `730h`) | USD 60.7360/mo | Validate external CPU/RAM; rightsize `t3.large -> t3.medium` (`FIN-EC2-OVERSIZED`, inferred) + apply ownership tags | USD 30.3680/mo | USD 30.3680/mo |
+| `finops-demo-batch-standby` (`EC2 m5.large`, `stopped`) + attached `standby-root` (`8 GB gp2`) & `standby-data` (`100 GB gp3`) | USD 8.8000/mo (`USD 0.0000` EC2 + `USD 0.8000` + `USD 8.0000` EBS) | Confirm with owner; tag review (`apply_ownership_tags`) and archive via AMI/snapshot before decommissioning volumes (`FIN-EC2-STOPPED-EBS`, inferred) | USD 0.0000/mo | USD 8.8000/mo |
+| `finops-demo-orphaned-vol` (`EBS 80 GB gp2`, `available`) | USD 8.0000/mo | Snapshot if needed and delete unattached EBS volume (`delete_unattached_ebs_volume`, `FIN-EBS-UNATTACHED`, confirmed) | USD 0.0000/mo | USD 8.0000/mo |
+| `finops-demo-worker-root` (`EBS 8 GB gp2`, `in-use`) | USD 0.8000/mo | Retain (active root volume for compute worker; `Owner` tag present) | USD 0.8000/mo | USD 0.0000/mo |
+| `finops-demo-analytics-data` (`S3`, `12,582,912` B `STANDARD`, versioned) | USD 0.0003/mo | Apply 30-day `STANDARD -> STANDARD_IA` lifecycle + 90-day noncurrent expiration + ownership tags (`apply_s3_lifecycle_policy`) | USD 0.0002/mo | USD 0.0001/mo |
+| `finops-demo-archive-logs` (`S3`, `3,145,728` B `STANDARD`, lifecycle active) | USD 0.0001/mo | Retain (lifecycle rule and `Owner` tag already configured) | USD 0.0001/mo | USD 0.0000/mo |
+| Baseline Assets (`student-records-demo*`, `user/intern-dev`, `main-trail`) | USD 0.0000/mo | Apply governance ownership tags / S3 lifecycle baseline rules (`USD 0.00` cost impact) | USD 0.0000/mo | USD 0.0000/mo |
+| **Portfolio Total (Simulated `finops-demo` + Baseline)** | **USD 78.3364/mo** | **Combined confirmed + inferred optimization plan** | **USD 31.1683/mo** | **USD 47.1681/mo** |
+
+#### Distinguishing Cost States in ThreatGuard
+
+ThreatGuard explicitly separates four cost states across `cost_overview`, `before_after_cost_comparison`, and `remediation_summary`:
+
+1. **Initial Estimated Cost (`current_estimated_monthly_cost`):** `USD 78.3364/month` (`USD 940.0368/year`) from current observed inventory and pricing assumptions.
+2. **Recommended Optimized Cost (`optimized_estimated_monthly_cost`):** `USD 31.1683/month` (`USD 374.0196/year`) if all `confirmed` and `inferred` cost findings were executed.
+3. **Potential Savings (`potential_monthly_savings` / `potential_annual_savings`):** `USD 47.1681/month` (`USD 566.0172/year`, **`60.21%`** estimated reduction) — a projection, not yet realized.
+4. **Realized Savings (`realized_monthly_savings`):** Starts at **`USD 0.0000/month`**. Increases only when an operator stages a `FIN-*` task, approves it (`POST /api/remediations/<id>/approve`), applies it (`POST /api/remediations/<id>/apply`), and ThreatGuard's independent verifier returns `VerificationState.PASS` (for example, deleting `finops-demo-orphaned-vol` and confirming `PASS` realizes `USD 8.0000/month`).
+
+---
+
+### 20.5 FinOps Dashboard Visualization
+
+The FinOps UI (`static/views.js` and `static/charts.js`) surfaces cost intelligence across `#overview`, `#cost`, and `#lab`:
+
+- **Overview Summary Card (`#overview`):** Displays 5 live KPI tiles (`Est. Monthly Spend`, `Potential Savings`, `Optimized Monthly`, `Realized Savings`, and `Cost Findings` split by `confirmed` vs `inferred`) with quick links to `#cost`.
+- **Workspace Controls (`#cost` header):** Interactive selectors for **Reporting Period** (`Monthly (30-Day)`, `Quarterly (90-Day)`, `Annual (365-Day)`), **Service Filter** (`All Services`, `EC2`, `EBS`, `S3`, `IAM`, `CloudTrail`), and **Operating Hours Assumption** (`730h/mo (Continuous)` vs `160h/mo (Business Hrs)`), plus **Refresh Analysis** and **Generate Report** buttons.
+- **Tab 1 — `Overview & Breakdown`:**
+  - **6 KPI Cards:** `Est. Monthly Cost`, `Est. Annual Cost`, `Potential Monthly Savings` (with `%` reduction), `Potential Annual Savings`, `Optimized Monthly Cost` (with realized savings sub-label), and `Resources / Findings`.
+  - **Service Cost Breakdown Table:** Shows per-service resource count, explicit status badge (`Calculated`, `Estimate based on assumptions`, `Zero usage observed`, `Pricing unavailable`, `Resource unavailable`), monthly spend, `% Spend`, and optimization opportunity count.
+  - **Before-and-After Cost Comparison Panel + Apache ECharts Chart (`B.cost_services`):** Displays 4 comparison tiles (`Current Estimated Monthly`, `Optimized Estimated Monthly`, `Potential Monthly Savings`, `Realized Verified Savings`) paired with a 2X supersampled horizontal grouped bar chart (`Monthly Cost (USD)` in orange vs `Optimization Findings` count in emerald).
+  - **Resource-Level Cost Analysis Table:** Separates `Observed` simulator properties (`resource_type`, `size_gb`, `total_bytes`, `attachments_count`) from `Recommendation` and `assumption_note` so operators can audit every figure.
+  - **Data Source & Simulator Availability Strip:** Lists per-service probe status (`STS`, `EC2`, `EBS`, `S3`, `IAM`, `CLOUDTRAIL`), resource counts, CloudTrail telemetry event count, and the idle-evidence disclaimer.
+- **Tab 2 — `Optimization Findings`:**
+  - Classification dropdown (`All Classifications`, `Confirmed Configurations`, `Inferred Opportunities`).
+  - Finding cards showing priority/severity badges, `CONFIRMED` / `INFERRED` tags, monthly savings badge, `Supporting Evidence` JSON block, `Savings Basis` status, and inline HITL workflow controls (`Stage Remediation for Approval` -> `Approve Fix` -> `Execute & Independently Verify` -> `Inspect in Remediation Queue`).
+- **Tab 3 — `Reports & History`:**
+  - **Collapsible Report History Bar (`.cost-history-panel`):** Expands/collapses (`Show History` / `Hide History`) to select any persisted SQLite report snapshot (`FINOPS-RPT-*`).
+  - **Full-Width Report Detail Panel (`.cost-report-detail`):** Renders all **11 report sections** (`1. Report Information`, `2. Executive Summary`, `3. Cost Overview`, `4. Service-Wise Cost Analysis`, `5. Resource-Level Analysis`, `6. Cost Optimization Findings`, `7. Optimization Recommendations`, `8. Before-and-After Cost Comparison`, `9. Remediation Summary`, `10. Final Assessment`, and `11. Methodology and Limitations`) with a **View Plain-Text Report** / **Switch to Structured Tables View** toggle. No external PDF, CSV, or JSON download endpoints are exposed.
+
+### 20.6 FinOps Component Architecture
+
+The sequence diagram below shows how the frontend, Flask API routes, FinOps processing modules, `SOCStore`, `StateStore`, and Moto simulator interact during cost analysis, report persistence, and HITL cost remediation.
+
+```mermaid
+sequenceDiagram
+    participant UI as "SPA Dashboard (static/views.js + charts.js)"
+    participant API as "Cost API (backend/cost/api.py)"
+    participant RPT as "Orchestrator (backend/cost/reports.py)"
+    participant INV as "Inventory (backend/cost/inventory.py)"
+    participant PRC as "Pricing (backend/cost/pricing.py)"
+    participant EST as "Estimator (backend/cost/estimator.py)"
+    participant OPT as "Optimizer (backend/cost/optimizer.py)"
+    participant SOC as "SOC Queue & Verifier (soc/api.py + cost/remediation.py)"
+    participant DB as "SQLite Store (backend/state.py)"
+    participant MOTO as "Moto Simulator (aws_guard.py :5000)"
+
+    UI->>API: "GET /api/cost/overview?period=monthly&hours=730"
+    API->>PRC: "load_pricing_catalog()"
+    API->>RPT: "build_cost_intelligence_snapshot()"
+    RPT->>INV: "collect_resource_inventory()"
+    INV->>MOTO: "DescribeInstances, DescribeVolumes, ListBuckets, ListObjectsV2, IAM, CloudTrail"
+    MOTO-->>INV: "Normalized resources + service_availability"
+    RPT->>EST: "estimate_infrastructure_costs(inventory, catalog, hours)"
+    RPT->>OPT: "analyze_cost_optimizations(inventory, estimation, catalog)"
+    RPT->>SOC: "summarize_cost_remediations(soc_store)"
+    API-->>UI: "JSON overview, breakdown, resources, findings, cost_comparison"
+
+    UI->>API: "POST /api/cost/reports/generate (@require_auth)"
+    API->>RPT: "generate_cost_report(persist=True)"
+    RPT->>DB: "save_cost_report(report) + append_audit_entry()"
+    API-->>UI: "201 Created (11-section report snapshot)"
+
+    UI->>API: "POST /api/cost/findings/<id>/remediate (@require_auth)"
+    API->>SOC: "create_cost_remediation_task() -> Pending RemediationTask"
+    UI->>SOC: "POST /api/remediations/<id>/approve"
+    UI->>SOC: "POST /api/remediations/<id>/apply"
+    SOC->>MOTO: "Execute fix via safe_execute_remediation() + independent probe"
+    MOTO-->>SOC: "VerificationState.PASS -> updates realized_monthly_savings"
+```
+
+### 20.7 User Workflow
+
+1. **Open ThreatGuard Dashboard:** Launch Moto (`port 5000`) and Flask (`port 8000`) and open `http://127.0.0.1:8000` (`#overview`). Review the **Cost Intelligence & AWS Optimization** summary card.
+2. **Optional — Load Billable Demo Infrastructure:** Authenticate via **Operator Login**, navigate to **Simulation Lab (`#lab`) -> FinOps Demo Scenario**, and click **Load FinOps Demo Scenario** (`POST /api/cost/demo-scenario/load`). Inspect provisioned EC2, EBS, and S3 assets with **Inspect Scenario Resources** or click **Refresh Cost Intelligence ->**.
+3. **Navigate to Cost Intelligence (`#cost`):** Inspect the **Overview & Breakdown** tab to review baseline monthly/annual cost KPIs, service-wise spend percentages, the `cost_services` ECharts bar chart, and the **Resource-Level Cost Analysis** table. Adjust **Reporting Period** (`monthly` / `quarterly` / `annual`), **Service Filter**, or **Operating Hours** (`730h/mo` vs `160h/mo`) to evaluate sensitivity.
+4. **Analyze Utilization & Assumptions:** Review each resource's `Observed` column (`size_gb`, `total_bytes`, attachment state) against its `assumption_note` (for example, `730h/mo` continuous runtime vs unavailable CloudWatch utilization).
+5. **Review Optimization Findings:** Switch to **Optimization Findings** and filter by `Confirmed Configurations` vs `Inferred Opportunities`. Inspect the JSON `Supporting Evidence`, `Savings Basis`, and `Implementation Risk`.
+6. **Approve & Verify FinOps Remediations:** For an eligible finding (`FIN-*`), click **Stage Remediation for Approval**, then click **Approve Fix** and **Execute & Independently Verify** (or inspect diffs in `#remediation`). Confirm `VerificationState.PASS` before expecting **Realized Savings** to update.
+7. **Compare Before vs After & Persist Reports:** Click **Generate Report** to persist a new 11-section SQLite snapshot, then switch to **Reports & History** to inspect Section 8 (`Before-and-After Cost Comparison`), Section 9 (`Remediation Summary`), or toggle **View Plain-Text Report** and expand **Report History** to compare past snapshots.
+
+### 20.8 Operator-Controlled FinOps Demo Scenario
+
+Default `safe_setup()` initializes only minimal baseline simulator assets (`student-records-demo`, `student-records-demo-trail`, `user/intern-dev`, `main-trail`, and `web-sg`), yielding a verified `USD 0.00` monthly estimate. To demonstrate end-to-end FinOps analysis and remediation, operators can optionally load the **FinOps Demo Scenario** (`#lab` -> **FinOps Demo Scenario**):
 
 1. **Operator-Controlled Loading (`Load FinOps Demo Scenario`):** Requires operator authentication (`POST /api/cost/demo-scenario/load`). Never provisions demo resources automatically on server startup, and executes idempotently when triggered repeatedly.
 2. **Provisioned Moto Resources (Tagged `ThreatGuardScenario=finops-demo`):**
@@ -564,8 +891,17 @@ Default `safe_setup()` initializes only minimal baseline simulator assets (two e
    - **S3 (`2` populated buckets):** `finops-demo-analytics-data` (`12,582,912` bytes across 2 objects, Versioning enabled, no lifecycle policy) and `finops-demo-archive-logs` (`3,145,728` bytes across 2 objects, Versioning disabled, `STANDARD_IA` lifecycle configured).
    - **IAM & CloudTrail:** Reuses existing simulator baseline identities (`user/intern-dev`) and telemetry (`main-trail`) without fabricating CloudTrail billing records.
 3. **Inspection & Cost Refresh (`Inspect Scenario Resources`, `Refresh Cost Intelligence`):** Displays live Moto IDs/states/tags and recomputes service-wise spend, findings, and optimization reports.
-4. **Closed-Loop FinOps Remediation:** Staging any eligible finding (`FIN-*`) creates a `RemediationTask` requiring human approval, verified execution against Moto (`delete_unattached_ebs_volume`, `apply_s3_lifecycle_policy`, or tag/lifecycle actions), independent cloud verification (`PASS`), hash-chained audit logging, and updated realized savings in Before-and-After report comparisons.
+4. **Closed-Loop FinOps Remediation:** Staging any eligible finding (`FIN-*`) creates a `RemediationTask` requiring human approval, verified execution against Moto (`delete_unattached_ebs_volume`, `apply_s3_lifecycle_policy`, `apply_ownership_tags`, or `rightsize_ec2_instance`), independent cloud verification (`PASS`), hash-chained audit logging, and updated realized savings in Before-and-After report comparisons.
 5. **Selective Reset (`Reset FinOps Demo Scenario`):** `POST /api/cost/demo-scenario/reset` removes only resources tagged `ThreatGuardScenario=finops-demo`, restoring Moto to its baseline state while preserving baseline `safe_setup()` resources and historical SQLite reports.
+
+### 20.9 Limitations and Assumptions
+
+- **Estimated Costs vs. Actual AWS Billing:** ThreatGuard has no integration with AWS Cost and Usage Reports (CUR), AWS Cost Explorer, AWS Budgets, or enterprise billing discounts (Savings Plans, Reserved Instances, EDP). All dollar amounts are configuration-based estimates, not invoices.
+- **Pricing Data Availability & Regional Coverage:** Default rates come from the local JSON catalog (`backend/cost/pricing_dataset.json`, `2026.11-aws-finops-v1`), which covers curated instance/volume/storage types across `us-east-1`, `us-west-2`, `eu-west-1`, and `ap-south-1` (plus `global` IAM). Unlisted types or regions are explicitly flagged as `Pricing unavailable`.
+- **Usage & Exclusion Assumptions:** Running EC2 costs depend on assumed monthly operating hours (`730` continuous or `160` business hours). Calculations exclude EBS snapshots, extra provisioned IOPS/throughput fees, S3 PUT/GET request charges, S3 retrieval fees, data transfer, and CloudWatch/NAT costs.
+- **Simulated vs. Real Telemetry:** Moto models control-plane state, not CloudWatch CPU/memory/network time series, and does not implement `cloudtrail:LookupEvents`. Consequently, `FIN-EC2-OVERSIZED-*` and `FIN-EC2-STOPPED-EBS-*` are marked `inferred` and require external utilization confirmation before production changes.
+- **Potential vs. Realized Savings:** Potential savings reflect deduplicated theoretical reductions; realized savings reflect only `FIN-*` tasks verified `PASS` against Moto after execution.
+- **Mandatory Human-in-the-Loop Execution:** Optimization actions are **never** auto-executed. Staging, approving (`POST /api/remediations/<id>/approve`), and applying (`POST /api/remediations/<id>/apply`) all require operator authentication (`@require_auth` and CSRF protection), and live AWS cost remediation execution is blocked by `is_live_aws()` in `backend/cost/remediation.py`.
 
 ---
 
