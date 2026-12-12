@@ -62,6 +62,34 @@ LOG_FEATURES: List[str] = [
     "iam_change_count",
 ]
 
+# Minimum call volume required before `error_ratio` activates (`min_calls_guard_5`).
+MIN_ERROR_RATIO_CALLS: int = 5
+
+
+def compute_guarded_error_ratio(
+    error_sum: float,
+    call_count: int,
+    min_calls: int = MIN_ERROR_RATIO_CALLS,
+) -> float:
+    """Compute window error_ratio guarded by a minimum call count (0.0 below min_calls)."""
+    if call_count <= 0 or call_count < min_calls:
+        return 0.0
+    return float(error_sum) / float(call_count)
+
+
+def apply_min_calls_error_guard(
+    df: pd.DataFrame,
+    min_calls: int = MIN_ERROR_RATIO_CALLS,
+) -> pd.DataFrame:
+    """Apply `min_calls_guard_5` to an already-aggregated feature DataFrame."""
+    out = df.copy()
+    out["error_ratio"] = np.where(
+        out["call_count"] >= min_calls,
+        out["error_ratio"],
+        0.0,
+    )
+    return out
+
 # High-risk AWS control-plane APIs monitored by `sensitive_count`.
 SENSITIVE = {
     "CreateAccessKey",
@@ -201,6 +229,7 @@ def windows(
     freeze_history: bool = False,
     update_on_attack: bool = True,
     return_history: bool = False,
+    min_error_calls: int = MIN_ERROR_RATIO_CALLS,
 ) -> Union[pd.DataFrame, Tuple[pd.DataFrame, Dict[str, Dict[str, Any]]]]:
     """
     Aggregate chronological events into 5-minute behavioral feature windows per principal.
@@ -265,7 +294,11 @@ def windows(
                 label=win_label,
                 call_count=n,
                 call_velocity=(n / (prev + 1.0)) if warm else 1.0,
-                error_ratio=float(err[idx].mean()),
+                error_ratio=compute_guarded_error_ratio(
+                    float(err[idx].sum()),
+                    n,
+                    min_calls=min_error_calls,
+                ),
                 unique_services=len(services),
                 unique_events=len(cnt),
                 enumeration_ratio=sum(1 for x in names if x.startswith(READ)) / n,
@@ -522,6 +555,61 @@ def gen_attacks(
                     ip,
                     int(rng.random() < errp),
                     f"synthetic_attack:{kind}:{i:02d}",
+                    1,
+                )
+            )
+    return pd.DataFrame(rows, columns=COLS)
+
+
+def gen_attacks_full_mimicry(
+    benign_df: pd.DataFrame,
+    seed: int = 8888,
+    target_users: Optional[List[str]] = None,
+    min_day: int = 14,
+    days: int = 21,
+) -> pd.DataFrame:
+    """
+    Generate full-mimicry attacks where the adversary strictly uses ONLY services,
+    IPs, business hours, and call counts already observed in each target user's
+    benign baseline (no unseen services, no new IPs, no off-hours, no bursts).
+    """
+    rng = np.random.default_rng(seed)
+    pre_att = benign_df[benign_df["time"] < START + pd.Timedelta(days=min_day)]
+    users_pool = target_users or sorted(pre_att["principal"].unique().tolist())
+
+    rows = []
+    for i in range(16):
+        user = users_pool[int(rng.integers(0, len(users_pool)))]
+        u_df = pre_att[pre_att["principal"] == user]
+        if u_df.empty:
+            u_df = benign_df[benign_df["principal"] == user]
+
+        seen_services = sorted(u_df["service"].unique().tolist())
+        seen_ips = sorted(u_df["ip"].unique().tolist())
+        seen_hours = sorted(u_df["time"].dt.hour.unique().tolist())
+        u_win_counts = u_df.groupby(u_df["time"].dt.floor("5min")).size()
+        n_calls = int(np.median(u_win_counts)) if len(u_win_counts) > 0 else 4
+        n_calls = max(2, min(8, n_calls))
+
+        hour = seen_hours[int(rng.integers(0, len(seen_hours)))]
+        ip = seen_ips[int(rng.integers(0, len(seen_ips)))]
+        t0 = START + pd.Timedelta(
+            days=int(rng.integers(min_day, days)),
+            hours=hour,
+            minutes=int(rng.integers(0, 50)),
+        )
+        for _ in range(n_calls):
+            svc = seen_services[int(rng.integers(0, len(seen_services)))]
+            ev = EVENTS[svc][int(rng.integers(0, len(EVENTS[svc])))]
+            rows.append(
+                (
+                    t0 + pd.Timedelta(seconds=int(rng.integers(0, 240))),
+                    user,
+                    ev,
+                    svc,
+                    ip,
+                    int(rng.random() < 0.03),
+                    f"synthetic_attack:mimicry:{i:02d}",
                     1,
                 )
             )

@@ -1,11 +1,37 @@
-/* Page views that need more than a template: overview, findings, events, audit and the investigation drawer.
-   Uses the globals defined in index.html (S, ML, AU, DS, BOOT, esc, tg, none, ring, stepper, evalTable, get, route). */
-const Views=(()=>{
-const _get=async p=>{if(typeof window.get==="function")return await window.get(p);try{return await(await fetch(p,{credentials:"include"})).json()}catch(e){return null}};
-window.CG_IS_OPERATOR = false;
-window.CG_CSRF_TOKEN = null;
+/*
+ * File: static/views.js
+ *
+ * Purpose:
+ *   Provides the view builders, API data loaders, authentication session helpers,
+ *   slide-over investigation drawers, and DOM event bindings for ThreatGuard's
+ *   Single-Page Application dashboard.
+ *
+ * How this file connects to ThreatGuard:
+ *   - Consumes global state (S, ML, AU, DS, RU) and helpers (esc, tg, none, ring,
+ *     stepper, evalTable, get, route, CG, Charts) defined in index.html & charts.js.
+ *   - Calls Flask backend REST APIs under /api/* (telemetry, SOC, graph, scenarios,
+ *     remediation, cost intelligence, auth).
+ *   - Attaches CSRF headers (X-CSRF-Token) automatically via window.authFetch on
+ *     state-modifying POST requests and triggers operator login when needed.
+ */
+const Views = (() => {
+  // Wrapper around window.get (index.html) that always includes session cookies.
+  const _get = async p => {
+    if (typeof window.get === "function") return await window.get(p);
+    try {
+      return await (await fetch(p, { credentials: "include" })).json();
+    } catch (e) {
+      return null;
+    }
+  };
 
-const checkAuthSession = async () => {
+  // Client-side authentication and CSRF state synchronized with /api/auth/session.
+  window.CG_IS_OPERATOR = false;
+  window.CG_CSRF_TOKEN = null;
+
+  // Query Flask /api/auth/session to discover whether the current browser holds
+  // an authenticated operator cookie and retrieve its paired CSRF token.
+  const checkAuthSession = async () => {
   try {
     const s = await (await fetch("/api/auth/session", { credentials: "include" })).json();
     if (s && s.ok) {
@@ -177,6 +203,9 @@ async function submitOperatorLogout() {
 }
 window.submitOperatorLogout = submitOperatorLogout;
 
+// Authenticated fetch wrapper used by all state-mutating operator actions.
+// Includes credentials ("include"), injects X-CSRF-Token when authenticated, and
+// automatically opens the Operator Login modal on HTTP 401 responses.
 const authFetch = async (url, opts = {}) => {
   opts.credentials = "include";
   opts.headers = opts.headers || {};
@@ -238,12 +267,51 @@ function highlightJSON(data) {
   });
 }
 window.highlightJSON = highlightJSON;
-let M={posture:[],anomaly:[],threshold:null,buckets:[],events_total:0,rem:{items:[],fixed:0,verified:0,rolled_back:0}},EVR=[],ES=new Set(),EBOOT=false,Q="",FSEV="",FST="",EK="",ESVC="",EV_PAGE=1,EV_PAGE_SIZE=25,DR=null;
-const ctx=()=>({S,ML,M,COST_DATA:window.COST_DATA}),mid=x=>(x.ref.match(/T\d{4}(\.\d{3})?/)||["n/a"])[0],$$=id=>document.getElementById(id);
-const stat=s=>({pending:tg("Awaiting approval","wr"),fixed:tg("Remediated","ok"),rejected:tg("Rejected","gr")}[s]||tg(s,"gr"));
-const noData=k=>k=="detectors"?!Object.values(ML.results||{}).some(r=>r.controlled):k=="calib"?!Object.values(ML.results||{}).some(r=>r.old_real_unlabelled):false,
- slot=(key,h)=>noData(key)?none(key=="calib"?"No flaws.cloud results yet. Run scripts\\train_eval.py with the flaws.cloud logs.":"No results yet. Run scripts\\train_eval.py."):`<div class="cslot" data-key="${key}" style="height:${h}px"></div>`,
- card=(t,sub,key,h,extra="")=>`<section class="panel" style="min-width:0;overflow:hidden"><div class="ph" style="display:flex;justify-content:space-between;align-items:center;gap:8px;min-width:0"><div style="min-width:0;flex:1;overflow:hidden"><span class="pt" style="margin-right:6px;white-space:nowrap">${t}</span><span class="mu" style="font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:inline-block;max-width:180px;vertical-align:bottom" title="${esc(sub)}">${sub}</span></div>${extra}</div>${noData(key)?slot(key,h):`<div class="pb" style="min-width:0">${slot(key,h)}</div>`}</section>`;
+// Local module UI state: chart telemetry series (M), filter queries, pagination, and active drawer ID.
+let M = {
+  posture: [],
+  anomaly: [],
+  threshold: null,
+  buckets: [],
+  events_total: 0,
+  rem: { items: [], fixed: 0, verified: 0, rolled_back: 0 }
+};
+let EVR = [];
+let ES = new Set();
+let EBOOT = false;
+let Q = "";
+let FSEV = "";
+let FST = "";
+let EK = "";
+let ESVC = "";
+let EV_PAGE = 1;
+let EV_PAGE_SIZE = 25;
+let DR = null;
+
+// Chart context object passed to CG.update() in charts.js.
+const ctx = () => ({ S, ML, M, COST_DATA: window.COST_DATA });
+const mid = x => (x.ref.match(/T\d{4}(\.\d{3})?/) || ["n/a"])[0];
+const $$ = id => document.getElementById(id);
+const stat = s => ({
+  pending: tg("Awaiting approval", "wr"),
+  fixed: tg("Remediated", "ok"),
+  rejected: tg("Rejected", "gr")
+}[s] || tg(s, "gr"));
+
+const noData = k =>
+  k == "detectors"
+    ? !Object.values(ML.results || {}).some(r => r.controlled)
+    : k == "calib"
+      ? !Object.values(ML.results || {}).some(r => r.old_real_unlabelled)
+      : false;
+
+const slot = (key, h) =>
+  noData(key)
+    ? none(key == "calib" ? "No flaws.cloud results yet. Run scripts\\train_eval.py with the flaws.cloud logs." : "No results yet. Run scripts\\train_eval.py.")
+    : `<div class="cslot" data-key="${key}" style="height:${h}px"></div>`;
+
+const card = (t, sub, key, h, extra = "") =>
+  `<section class="panel" style="min-width:0;overflow:hidden"><div class="ph" style="display:flex;justify-content:space-between;align-items:center;gap:8px;min-width:0"><div style="min-width:0;flex:1;overflow:hidden"><span class="pt" style="margin-right:6px;white-space:nowrap">${t}</span><span class="mu" style="font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:inline-block;max-width:180px;vertical-align:bottom" title="${esc(sub)}">${sub}</span></div>${extra}</div>${noData(key) ? slot(key, h) : `<div class="pb" style="min-width:0">${slot(key, h)}</div>`}</section>`;
 function pipe(){
   const f=S.findings,fx=f.filter(x=>x.status=="fixed");
   const pendingRem=(REM_DATA&&REM_DATA.stats&&REM_DATA.stats.pending_approval!=null)?REM_DATA.stats.pending_approval:f.filter(x=>x.status=="pending").length;
@@ -437,10 +505,41 @@ function overview(){
     </section>
   `;
 }
-function findings(){return`<div class="tools" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><input id="fq" class="inp" type="search" placeholder="Search findings (title, rule, ID)..." value="${esc(Q)}" aria-label="Search findings by title, rule, or ID" style="min-width:180px" /><select id="fsev" aria-label="Severity"><option value="">All severities</option>${["Critical","High","Medium","Low"].map(x=>`<option value="${x}" ${FSEV===x?"selected":""}>${x}</option>`).join("")}</select><select id="fst" aria-label="Status"><option value="">All statuses</option><option value="pending" ${FST==="pending"?"selected":""}>Awaiting approval</option><option value="fixed" ${FST==="fixed"?"selected":""}>Remediated</option><option value="rejected" ${FST==="rejected"?"selected":""}>Rejected</option></select><span class="mu" id="fcount"></span></div><section class="panel"><div class="wrap"><table class="tbl" id="ftbl"></table></div></section>`}
-function paintFindings(){const t=$$("ftbl");if(!t)return;const q=Q.toLowerCase(),L=S.findings.filter(x=>(!FSEV||x.sev==FSEV)&&(!FST||x.status==FST)&&(!q||(x.title+x.ref+x.id).toLowerCase().includes(q)));
- $$("fcount").textContent=`${L.length} of ${S.findings.length} findings`;
- t.innerHTML=L.length?`<tr><th>Severity</th><th>Finding</th><th>Technique</th><th>Source</th><th>Status</th><th>Detected in</th></tr>`+L.map(x=>`<tr class="clk" data-open="${x.id}"><td>${tg(x.sev,"bad")}</td><td><button type="button" class="tbl-btn" data-open="${x.id}" aria-label="Inspect finding: ${esc(x.title)}">${esc(x.title)}</button></td><td class="mono">${mid(x)}</td><td>${x.id=="key"?"ML anomaly":"Rule"}</td><td>${stat(x.status)}</td><td>${x.tdetect}s</td></tr>`).join(""):`<tr><td colspan="6">${none(S.findings.length?"No findings match these filters.":"No findings yet. Use Simulate attack on the Overview page.")}</td></tr>`}
+// Build the Findings view markup with search, severity, and remediation status filters.
+function findings() {
+  return `<div class="tools" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+    <input id="fq" class="inp" type="search" placeholder="Search findings (title, rule, ID)..." value="${esc(Q)}" aria-label="Search findings by title, rule, or ID" style="min-width:180px" />
+    <select id="fsev" aria-label="Severity">
+      <option value="">All severities</option>
+      ${["Critical", "High", "Medium", "Low"].map(x => `<option value="${x}" ${FSEV === x ? "selected" : ""}>${x}</option>`).join("")}
+    </select>
+    <select id="fst" aria-label="Status">
+      <option value="">All statuses</option>
+      <option value="pending" ${FST === "pending" ? "selected" : ""}>Awaiting approval</option>
+      <option value="fixed" ${FST === "fixed" ? "selected" : ""}>Remediated</option>
+      <option value="rejected" ${FST === "rejected" ? "selected" : ""}>Rejected</option>
+    </select>
+    <span class="mu" id="fcount"></span>
+  </div>
+  <section class="panel"><div class="wrap"><table class="tbl" id="ftbl"></table></div></section>`;
+}
+
+// Populate #ftbl using filtered rows from global state S.findings.
+function paintFindings() {
+  const t = $$("ftbl");
+  if (!t) return;
+  const q = Q.toLowerCase();
+  const L = S.findings.filter(x =>
+    (!FSEV || x.sev == FSEV) &&
+    (!FST || x.status == FST) &&
+    (!q || (x.title + x.ref + x.id).toLowerCase().includes(q))
+  );
+  $$("fcount").textContent = `${L.length} of ${S.findings.length} findings`;
+  t.innerHTML = L.length
+    ? `<tr><th>Severity</th><th>Finding</th><th>Technique</th><th>Source</th><th>Status</th><th>Detected in</th></tr>` +
+      L.map(x => `<tr class="clk" data-open="${x.id}"><td>${tg(x.sev, "bad")}</td><td><button type="button" class="tbl-btn" data-open="${x.id}" aria-label="Inspect finding: ${esc(x.title)}">${esc(x.title)}</button></td><td class="mono">${mid(x)}</td><td>${x.id == "key" ? "ML anomaly" : "Rule"}</td><td>${stat(x.status)}</td><td>${x.tdetect}s</td></tr>`).join("")
+    : `<tr><td colspan="6">${none(S.findings.length ? "No findings match these filters." : "No findings yet. Use Simulate attack on the Overview page.")}</td></tr>`;
+}
 function events(){
   return`<div class="tools" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px">
     <input id="eq" class="inp" type="search" placeholder="Search event, principal, IP..." value="${esc(Q)}" aria-label="Search events by event name, principal, or IP" style="min-width:200px" />
@@ -509,36 +608,90 @@ function paintEvents(){
   paged.forEach(e=>ES.add(e.id));
   EBOOT=true;
 }
-async function loadEvents(){const r=await _get("/api/events?kind="+encodeURIComponent(EK)+"&q="+encodeURIComponent(Q));if(r){EVR=r.rows;if(route()=="events")paintEvents()}}
-function audit(){return`<section class="panel"><div class="ph"><span class="pt">Audit trail</span><span>${tg(AU.chain_ok?"Hash chain verified":"Chain broken at entry "+AU.first_bad,AU.chain_ok?"ok":"bad")}${tg((AU.matched!=null&&AU.matched!=AU.count?AU.matched+" of ":"")+AU.count+" entries")}</span></div><div class="wrap"><table class="tbl mono">${AU.rows.map(r=>`<tr><td class="mu">#${r.i}</td><td class="mu">${esc(r.hash)}</td><td>${esc(r.text)}</td></tr>`).join("")||`<tr><td>${none("No entries match.")}</td></tr>`}</table></div></section>
- <section class="panel mt"><div class="ph"><span class="pt">Model evaluation</span></div>${evalTable()}${ML.multi?`<div class="pb"><div class="lb">Seed results (synthetic benchmark)</div><pre>${esc(ML.multi)}</pre></div>`:""}</section>
- <h2 class="sec">Dataset provenance</h2>${DS.length?DS.map(d=>`<details class="panel mt"><summary class="ph">${esc(d.name)}</summary><div class="pb"><pre>${esc(d.text)}</pre></div></details>`).join(""):'<div class="panel">'+none("No dataset metadata files found in datasets\\metadata. Add one per dataset with its source, licence, hash and record count.")+'</div>'}`}
-const cfg=v=>v===undefined?"not recorded":v==="__na"?"not applied yet":v===null?"none configured":JSON.stringify(v,null,1),same=(a,b)=>JSON.stringify(a)==JSON.stringify(b);
-function drawerHTML(x){const lab={pending:["Awaiting approval","wr"],fixed:["Fixed and verified","ok"],rejected:["Rejected","gr"]}[x.status]||[x.status,"gr"],m=x.mitre,
- acts=x.status=="pending"?`<button class="btn primary" data-p="/api/decide/${x.id}/ok">Approve fix</button><button class="btn danger" data-p="/api/decide/${x.id}/no">Reject</button>`:x.status=="fixed"?`<button class="btn" data-p="/api/rollback/${x.id}">Roll back this fix</button>`:"",
- hist=x.timeline.filter(t=>/APPROVED|REJECTED|STALE|ROLL/.test(t)),
- bars=x.explain&&x.explain.length>1?x.explain.map((e,i)=>`<div class="br"><span>${esc(e[0])}</span><b>${Math.round(e[1]*100)}%</b></div><div class="bt"><i class="gx" style="width:${e[1]*100}%;--i:${i}"></i></div>`).join(""):`<p class="mu">Rule trace: ${esc(x.ref)} was violated.</p>`;
- return`<div class="dh"><div><div class="pt">${esc(x.title)}</div><div class="mu">${esc(x.id)} · ${esc(x.asset)}</div></div><button class="btn sm" id="dclose">Close</button></div><div class="db">
- <div style="margin-top:12px">${tg(x.sev,"bad")}${tg(lab[0],lab[1])}</div>
- <div class="lb">Summary</div><p>${esc(x.what)}</p><p class="mu">${esc(x.why)}</p><p><span class="mu">Proposed fix:</span> ${esc(x.fix)}</p>
- <div class="lb">MITRE ATT&amp;CK</div><p><span class="chip">${esc(m.id||"n/a")}</span> ${esc(m.name||"No mapping recorded")}</p><p class="mu">Tactics: ${esc(m.tactics||"n/a")}</p>
- <div class="lb">Risk score</div><div class="rk"><b>${x.risk.score}</b> <span class="mu">/ 100</span></div>${x.risk.rows.map((r,i)=>`<div class="br"><span>${esc(r.name)} <span class="mu">weight ${Math.round(r.weight*100)}%, value ${r.value}</span></span><b>${r.points}</b></div><div class="bt"><i class="gx" style="width:${r.points}%;--i:${i}"></i></div>`).join("")}<p class="mu">${esc(x.risk.note)} ${esc(x.risk.excluded||"")}</p>
- ${x.blast_radius?`<div class="lb">IAM Capability &amp; Blast Radius</div>
- <div style="background:var(--sf2);border:1px solid var(--ln);border-radius:6px;padding:10px;margin-top:6px">
-   <div style="display:flex;justify-content:space-between;align-items:center">
-     <span><b>Target Identity:</b> ${esc(x.blast_radius.target_id)}</span>
-     ${tg("Blast Risk: "+x.blast_radius.score+" / 100",x.blast_radius.severity=="Critical"?"bad":"wr")}
-   </div>
-   <p class="mu" style="margin-top:4px;font-size:12px">${esc(x.blast_radius.summary)}</p>
-   ${x.blast_radius.admin_reachable?`<div style="margin-top:4px"><span class="chip" style="background:rgba(255,107,107,0.15);color:var(--bad);border:1px solid var(--bad)">[CRITICAL] Escalation Path to AdministratorAccess Detected</span></div>`:""}
-   ${x.blast_radius.recommendations&&x.blast_radius.recommendations.length?`<div class="mu" style="margin-top:6px;font-size:11px"><b>Mitigation:</b> ${esc(x.blast_radius.recommendations[0])}</div>`:""}
- </div>`:""}
- <div class="lb">Evidence</div>${bars}${x.events.length?`<div class="lb">CloudTrail-style events</div><pre>${esc(JSON.stringify(x.events,null,1))}</pre>`:""}
- <div class="lb">Configuration before and after</div><div class="cmp">${[["At detection",x.detected],["Current",x.current],["After fix",x.status=="fixed"?x.after:"__na"]].map((c,i)=>`<div><div class="mu">${c[0]}</div><pre class="${i&&c[1]!=="__na"&&!same(c[1],x.detected)?"chg":""}">${esc(cfg(c[1]))}</pre></div>`).join("")}</div>
- <div class="lb">Remediation workflow</div>${stepper({status:x.status})}<div class="tl">${x.timeline.map(t=>`<div>${esc(t)}</div>`).join("")||'<span class="mu">No activity recorded.</span>'}</div>
- <div class="lb">Approval history and rollback</div><div class="tl">${hist.map(t=>`<div>${esc(t)}</div>`).join("")||'<span class="mu">No approvals yet.</span>'}</div><div class="ac">${acts}</div></div>`}
-async function openDrawer(id){DR=id;const d=$$("drawer");d.className="drawer open";d.innerHTML='<div class="dh"><b>Loading…</b></div><div class="db"><div class="sk" style="height:200px;margin-top:12px"></div></div>';const x=await _get("/api/finding/"+id);if(DR!=id)return;d.innerHTML=x&&!x.error?drawerHTML(x):'<div class="dh"><b>Finding not available</b><button class="btn sm" id="dclose">Close</button></div>'}
-function closeDrawer(){DR=null;$$("drawer").className="drawer"}
+// Fetch CloudTrail-style telemetry events from Flask /api/events and repaint #events.
+async function loadEvents() {
+  const r = await _get("/api/events?kind=" + encodeURIComponent(EK) + "&q=" + encodeURIComponent(Q));
+  if (r) {
+    EVR = r.rows;
+    if (route() == "events") paintEvents();
+  }
+}
+
+// Render the Audit & Evaluation view: cryptographic hash-chain ledger + ML benchmark results.
+function audit() {
+  return `<section class="panel"><div class="ph"><span class="pt">Audit trail</span><span>${tg(AU.chain_ok ? "Hash chain verified" : "Chain broken at entry " + AU.first_bad, AU.chain_ok ? "ok" : "bad")}${tg((AU.matched != null && AU.matched != AU.count ? AU.matched + " of " : "") + AU.count + " entries")}</span></div><div class="wrap"><table class="tbl mono">${AU.rows.map(r => `<tr><td class="mu">#${r.i}</td><td class="mu">${esc(r.hash)}</td><td>${esc(r.text)}</td></tr>`).join("") || `<tr><td>${none("No entries match.")}</td></tr>`}</table></div></section>
+  <section class="panel mt"><div class="ph"><span class="pt">Model evaluation</span></div>${evalTable()}${ML.multi ? `<div class="pb"><div class="lb">Seed results (synthetic benchmark)</div><pre>${esc(ML.multi)}</pre></div>` : ""}</section>
+  <h2 class="sec">Dataset provenance</h2>${DS.length ? DS.map(d => `<details class="panel mt"><summary class="ph">${esc(d.name)}</summary><div class="pb"><pre>${esc(d.text)}</pre></div></details>`).join("") : '<div class="panel">' + none("No dataset metadata files found in datasets\\metadata. Add one per dataset with its source, licence, hash and record count.") + "</div>"}`;
+}
+
+const cfg = v =>
+  v === undefined
+    ? "not recorded"
+    : v === "__na"
+      ? "not applied yet"
+      : v === null
+        ? "none configured"
+        : JSON.stringify(v, null, 1);
+
+const same = (a, b) => JSON.stringify(a) == JSON.stringify(b);
+
+// Render the slide-over finding investigation drawer (MITRE, composite risk,
+// IAM blast radius, XAI feature attribution bars, before/after state diff, timeline).
+function drawerHTML(x) {
+  const lab = {
+    pending: ["Awaiting approval", "wr"],
+    fixed: ["Fixed and verified", "ok"],
+    rejected: ["Rejected", "gr"]
+  }[x.status] || [x.status, "gr"];
+  const m = x.mitre;
+  const acts = x.status == "pending"
+    ? `<button class="btn primary" data-p="/api/decide/${x.id}/ok">Approve fix</button><button class="btn danger" data-p="/api/decide/${x.id}/no">Reject</button>`
+    : x.status == "fixed"
+      ? `<button class="btn" data-p="/api/rollback/${x.id}">Roll back this fix</button>`
+      : "";
+  const hist = x.timeline.filter(t => /APPROVED|REJECTED|STALE|ROLL/.test(t));
+  const bars = x.explain && x.explain.length > 1
+    ? x.explain.map((e, i) => `<div class="br"><span>${esc(e[0])}</span><b>${Math.round(e[1] * 100)}%</b></div><div class="bt"><i class="gx" style="width:${e[1] * 100}%;--i:${i}"></i></div>`).join("")
+    : `<p class="mu">Rule trace: ${esc(x.ref)} was violated.</p>`;
+
+  return `<div class="dh"><div><div class="pt">${esc(x.title)}</div><div class="mu">${esc(x.id)} · ${esc(x.asset)}</div></div><button class="btn sm" id="dclose">Close</button></div><div class="db">
+  <div style="margin-top:12px">${tg(x.sev, "bad")}${tg(lab[0], lab[1])}</div>
+  <div class="lb">Summary</div><p>${esc(x.what)}</p><p class="mu">${esc(x.why)}</p><p><span class="mu">Proposed fix:</span> ${esc(x.fix)}</p>
+  <div class="lb">MITRE ATT&amp;CK</div><p><span class="chip">${esc(m.id || "n/a")}</span> ${esc(m.name || "No mapping recorded")}</p><p class="mu">Tactics: ${esc(m.tactics || "n/a")}</p>
+  <div class="lb">Risk score</div><div class="rk"><b>${x.risk.score}</b> <span class="mu">/ 100</span></div>${x.risk.rows.map((r, i) => `<div class="br"><span>${esc(r.name)} <span class="mu">weight ${Math.round(r.weight * 100)}%, value ${r.value}</span></span><b>${r.points}</b></div><div class="bt"><i class="gx" style="width:${r.points}%;--i:${i}"></i></div>`).join("")}<p class="mu">${esc(x.risk.note)} ${esc(x.risk.excluded || "")}</p>
+  ${x.blast_radius ? `<div class="lb">IAM Capability &amp; Blast Radius</div>
+  <div style="background:var(--sf2);border:1px solid var(--ln);border-radius:6px;padding:10px;margin-top:6px">
+    <div style="display:flex;justify-content:space-between;align-items:center">
+      <span><b>Target Identity:</b> ${esc(x.blast_radius.target_id)}</span>
+      ${tg("Blast Risk: " + x.blast_radius.score + " / 100", x.blast_radius.severity == "Critical" ? "bad" : "wr")}
+    </div>
+    <p class="mu" style="margin-top:4px;font-size:12px">${esc(x.blast_radius.summary)}</p>
+    ${x.blast_radius.admin_reachable ? `<div style="margin-top:4px"><span class="chip" style="background:rgba(255,107,107,0.15);color:var(--bad);border:1px solid var(--bad)">[CRITICAL] Escalation Path to AdministratorAccess Detected</span></div>` : ""}
+    ${x.blast_radius.recommendations && x.blast_radius.recommendations.length ? `<div class="mu" style="margin-top:6px;font-size:11px"><b>Mitigation:</b> ${esc(x.blast_radius.recommendations[0])}</div>` : ""}
+  </div>` : ""}
+  <div class="lb">Evidence</div>${bars}${x.events.length ? `<div class="lb">CloudTrail-style events</div><pre>${esc(JSON.stringify(x.events, null, 1))}</pre>` : ""}
+  <div class="lb">Configuration before and after</div><div class="cmp">${[["At detection", x.detected], ["Current", x.current], ["After fix", x.status == "fixed" ? x.after : "__na"]].map((c, i) => `<div><div class="mu">${c[0]}</div><pre class="${i && c[1] !== "__na" && !same(c[1], x.detected) ? "chg" : ""}">${esc(cfg(c[1]))}</pre></div>`).join("")}</div>
+  <div class="lb">Remediation workflow</div>${stepper({ status: x.status })}<div class="tl">${x.timeline.map(t => `<div>${esc(t)}</div>`).join("") || '<span class="mu">No activity recorded.</span>'}</div>
+  <div class="lb">Approval history and rollback</div><div class="tl">${hist.map(t => `<div>${esc(t)}</div>`).join("") || '<span class="mu">No approvals yet.</span>'}</div><div class="ac">${acts}</div></div>`;
+}
+
+// Open slide-over drawer and load finding breakdown from /api/finding/<id>.
+async function openDrawer(id) {
+  DR = id;
+  const d = $$("drawer");
+  d.className = "drawer open";
+  d.innerHTML = '<div class="dh"><b>Loading…</b></div><div class="db"><div class="sk" style="height:200px;margin-top:12px"></div></div>';
+  const x = await _get("/api/finding/" + id);
+  if (DR != id) return;
+  d.innerHTML = x && !x.error
+    ? drawerHTML(x)
+    : '<div class="dh"><b>Finding not available</b><button class="btn sm" id="dclose">Close</button></div>';
+}
+
+function closeDrawer() {
+  DR = null;
+  $$("drawer").className = "drawer";
+}
 function eventDrawerHTML(e){
   const isAttack=e.kind==="attack";
   const isoTime=new Date((e.ts||Date.now()/1000)*1000).toISOString();
@@ -612,7 +765,21 @@ function openEventDrawer(id){
   d.className="drawer open";
   d.innerHTML=eventDrawerHTML(e);
 }
-let KS="";async function loadMetrics(){const m=await _get("/api/metrics");if(!m)return;M=m;CG.update(ctx());const p=$$("pipe");if(p)p.innerHTML=pipe();const k=JSON.stringify([m.rem.rolled_back,m.rem.items.map(i=>i.ttr)]);if(k!==KS){KS=k;if(route()=="overview"&&BOOT)render()}}
+// Poll time-series posture score, Isolation Forest anomaly stream, and remediation metrics from /api/metrics.
+let KS = "";
+async function loadMetrics() {
+  const m = await _get("/api/metrics");
+  if (!m) return;
+  M = m;
+  CG.update(ctx());
+  const p = $$("pipe");
+  if (p) p.innerHTML = pipe();
+  const k = JSON.stringify([m.rem.rolled_back, m.rem.items.map(i => i.ttr)]);
+  if (k !== KS) {
+    KS = k;
+    if (route() == "overview" && BOOT) render();
+  }
+}
 async function loadOverviewStats(){
   try{
     const [st,inc,rem,costOv]=await Promise.all([
@@ -1878,50 +2045,73 @@ function alerts() {
               </div>
             </div>
 
-            <!-- Isolation Forest Anomaly Scoring (XAI Engine) -->
-            ${selected.ml_anomaly_score !== null && selected.ml_anomaly_score !== undefined ? `
+            <!-- ML Anomaly Scoring (XAI Engine) -->
+            ${selected.ml_anomaly_score !== null && selected.ml_anomaly_score !== undefined ? (() => {
+              const expl = selected.ml_explanation || {};
+              const thrVal = (expl.threshold !== undefined && expl.threshold !== null) ? Number(expl.threshold) : 1.0;
+              const trigRaw = selected.triggered_by || expl.triggered_by || "isolation_forest";
+              const trigLabel = trigRaw === "both" ? "Both (Isolation Forest + Z-score)" : trigRaw === "zscore" ? "Z-score" : "Isolation Forest";
+              const detMode = expl.detector_mode || "ensemble";
+              const algLabel = detMode === "ensemble" ? "OR Ensemble (IF OR Z-score, p99.5)" : "Isolation Forest (200 Trees)";
+              const expMethod = expl.explanation_method || "tree_path";
+              const expHeading = expMethod === "zscore_standardized"
+                ? "Standardized Z-Score Feature Attributions (log1p):"
+                : expMethod === "unified_tree_path_and_zscore"
+                  ? "Unified OR-Ensemble Feature Attributions (IF Tree-Path + Z-Score):"
+                  : "Tree-Path Information Gain Feature Attributions (200 Trees):";
+              const expNote = expMethod === "zscore_standardized"
+                ? "Note: Attributions reflect normalized |z| deviations on log1p-transformed features (matching Z-score detection)."
+                : expMethod === "unified_tree_path_and_zscore"
+                  ? "Note: Unified equal-weighted attribution combining IF Tree-Path shares and standardized log1p Z-score shares."
+                  : "Note: Attributions represent tree-partition path contribution across the 200-estimator Isolation Forest ensemble, not Shapley values.";
+              return `
               <div style="background:var(--fl);border:1px solid var(--ac);border-radius:6px;padding:10px;margin-bottom:12px;min-width:0">
                 <div class="lb" style="margin-top:0;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px">
-                  <span>Isolation Forest Anomaly Scoring (XAI Engine)</span>
-                  ${selected.ml_anomaly_score >= (selected.ml_explanation?.threshold ?? 0.65) ?
+                  <span>ML Anomaly Scoring (XAI Engine)</span>
+                  ${selected.ml_anomaly_score > thrVal ?
                     '<span class="chip" style="background:rgba(240,82,82,0.18);color:var(--bad);border:1px solid var(--bad);font-weight:600">ANOMALOUS (Outlier)</span>' :
                     '<span class="chip" style="background:rgba(67,185,139,0.18);color:var(--ok);border:1px solid var(--ok);font-weight:600">NORMAL</span>'
                   }
                 </div>
                 <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(min(100%, 140px), 1fr));gap:8px;font-size:12px;margin-bottom:8px">
                   <div><b>Calculated Anomaly Score:</b> <span class="mono bad" style="font-size:13px;font-weight:700">${selected.ml_anomaly_score.toFixed(3)}</span></div>
-                  <div><b>Detection Threshold:</b> <span class="mono">${((selected.ml_explanation && selected.ml_explanation.threshold !== undefined) ? Number(selected.ml_explanation.threshold).toFixed(3) : "0.610")}</span></div>
-                  ${selected.ml_explanation && selected.ml_explanation.anomaly_delta ? `<div><b>Anomaly Delta:</b> <span class="mono">${esc(selected.ml_explanation.anomaly_delta)}</span></div>` : ''}
-                  <div style="word-break:break-word"><b>Algorithm:</b> <span class="mono">Isolation Forest (200 Trees)</span></div>
+                  <div><b>Detection Threshold:</b> <span class="mono">${thrVal.toFixed(3)}</span></div>
+                  ${expl.anomaly_delta ? `<div><b>Anomaly Delta:</b> <span class="mono">${esc(expl.anomaly_delta)}</span></div>` : ''}
+                  <div style="word-break:break-word"><b>Triggering Detector:</b> <span class="mono" style="font-weight:600">${esc(trigLabel)}</span></div>
+                  <div style="word-break:break-word"><b>Algorithm:</b> <span class="mono">${esc(algLabel)}</span></div>
                 </div>
-                ${selected.ml_explanation && selected.ml_explanation.features ? `
+                ${expl.features ? `
                   <div class="mu" style="font-size:11px;margin-top:6px;font-weight:600">Raw Telemetry Observations (Observed Window):</div>
                   <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(min(100%, 130px), 1fr));gap:6px;margin:6px 0">
-                    ${Object.entries(selected.ml_explanation.features).map(([fKey, fVal]) => `
+                    ${Object.entries(expl.features).map(([fKey, fVal]) => `
                       <div style="background:var(--sf2);padding:6px 8px;border-radius:4px;border:1px solid var(--ln);font-size:11px;min-width:0;word-break:break-word">
                         <span class="mu">${esc(fKey)}:</span> <b>${esc(String(fVal))}</b>
                       </div>
                     `).join("")}
                   </div>
                 ` : ''}
-                ${selected.ml_explanation && selected.ml_explanation.top_features && selected.ml_explanation.top_features.length ? `
-                  <div class="mu" style="font-size:11px;margin-top:8px;font-weight:600">Tree-Path Information Gain Feature Attributions (200 Trees):</div>
+                ${expl.top_features && expl.top_features.length ? `
+                  <div class="mu" style="font-size:11px;margin-top:8px;font-weight:600">${expHeading}</div>
                   <div style="display:flex;flex-direction:column;gap:4px;margin:6px 0">
-                    ${selected.ml_explanation.top_features.map(tf => `
+                    ${expl.top_features.map(tf => {
+                      const desc = Array.isArray(tf) ? tf[0] : (tf.description || tf.name);
+                      const wt = Array.isArray(tf) ? tf[1] : tf.weight;
+                      return `
                       <div style="display:flex;align-items:center;justify-content:space-between;background:var(--sf2);padding:4px 8px;border-radius:4px;border:1px solid var(--ln);font-size:11px;gap:8px">
-                        <span style="word-break:break-word">${esc(tf.description || tf.name)}</span>
-                        <span class="mono" style="font-weight:700;color:var(--ac);flex:none">${(Number(tf.weight) * 100).toFixed(1)}%</span>
-                      </div>
-                    `).join("")}
+                        <span style="word-break:break-word">${esc(desc)}</span>
+                        <span class="mono" style="font-weight:700;color:var(--ac);flex:none">${(Number(wt) * 100).toFixed(1)}%</span>
+                      </div>`;
+                    }).join("")}
                   </div>
-                  <div class="mu" style="font-size:10px;margin-top:2px;font-style:italic">Note: Attributions represent tree-partition path contribution across the 200-estimator Isolation Forest ensemble, not causal explanations or Shapley values.</div>
+                  <div class="mu" style="font-size:10px;margin-top:2px;font-style:italic">${expNote}</div>
                 ` : ''}
                 <details style="margin-top:6px">
                   <summary style="cursor:pointer;font-size:11px;font-weight:600;color:var(--ac)">Raw Model Telemetry &amp; Explanation (JSON)</summary>
-                  <pre class="json-viewer" style="margin-top:4px;font-size:11px">${highlightJSON(selected.ml_explanation)}</pre>
+                  <pre class="json-viewer" style="margin-top:4px;font-size:11px">${highlightJSON(expl)}</pre>
                 </details>
               </div>
-            ` : ''}
+              `;
+            })() : ''}
 
             <!-- Readable Evidence Breakdown -->
             <div class="lb">Readable Evidence Breakdown</div>
@@ -3439,8 +3629,25 @@ function cost() {
   `;
 }
 
-function refresh(){const r=route();if(r=="overview"||!r)loadOverviewStats();if(r=="findings")paintFindings();if(r=="events")loadEvents();if(r=="audit")loadAudit();if(r=="graph"&&window.loadGraph)loadGraph();if(r=="alerts")loadAlerts();if(r=="incidents")loadIncidents();if(r=="remediation"||r=="response")loadRemediations();if(r=="cost")loadCostOverview();if(r=="architecture"||r=="portfolio")loadArchitecture();if(r=="demo")loadDemo()}
-function bind(){const r=route();
+// Trigger the appropriate data loader whenever global search filters change on the active page.
+function refresh() {
+  const r = route();
+  if (r == "overview" || !r) loadOverviewStats();
+  if (r == "findings") paintFindings();
+  if (r == "events") loadEvents();
+  if (r == "audit") loadAudit();
+  if (r == "graph" && window.loadGraph) loadGraph();
+  if (r == "alerts") loadAlerts();
+  if (r == "incidents") loadIncidents();
+  if (r == "remediation" || r == "response") loadRemediations();
+  if (r == "cost") loadCostOverview();
+  if (r == "architecture" || r == "portfolio") loadArchitecture();
+  if (r == "demo") loadDemo();
+}
+
+// Re-bind DOM listeners and mount ECharts visualizers after render() replaces #app innerHTML.
+function bind() {
+  const r = route();
  if(r=="findings"){
    const fq=$$("fq");
    if(fq){
@@ -4250,29 +4457,86 @@ document.addEventListener("click",e=>{
     }
     return;
   }
-  const evRow=e.target.closest("[data-event-id]");if(evRow){openEventDrawer(+evRow.dataset.eventId);return;}
-  const o=e.target.closest("[data-open]");if(o)openDrawer(o.dataset.open);if(e.target.id=="dclose")closeDrawer();if(e.target.closest("[data-p]")&&DR&&!String(DR).startsWith("event-"))setTimeout(()=>DR&&openDrawer(DR),900);
-});
-document.addEventListener("keydown",e=>{
-  if(e.key=="Escape"){if(window.closeModal)closeModal();closeDrawer()}
-  if(e.key=="/"&&!/INPUT|SELECT/.test(document.activeElement.tagName)){e.preventDefault();$$("gq")?.focus()}
-  if(e.key=="Enter"||e.key==" "){
-    const active=document.activeElement;
-    if(active&&!/INPUT|SELECT|TEXTAREA|BUTTON|A/.test(active.tagName)){
-      if(active.classList&&active.classList.contains("clk")){
-        e.preventDefault();
-        active.click();
-        return;
-      }
-      if(active.hasAttribute("data-kpi-route")||active.hasAttribute("data-pipe-route")){
-        e.preventDefault();
-        active.click();
-        return;
+    const evRow = e.target.closest("[data-event-id]");
+    if (evRow) {
+      openEventDrawer(+evRow.dataset.eventId);
+      return;
+    }
+    const o = e.target.closest("[data-open]");
+    if (o) openDrawer(o.dataset.open);
+    if (e.target.id == "dclose") closeDrawer();
+    if (e.target.closest("[data-p]") && DR && !String(DR).startsWith("event-")) {
+      setTimeout(() => DR && openDrawer(DR), 900);
+    }
+  });
+
+  // Keyboard navigation shortcuts: Escape closes modals/drawers, '/' focuses global search.
+  document.addEventListener("keydown", e => {
+    if (e.key == "Escape") {
+      if (window.closeModal) closeModal();
+      closeDrawer();
+    }
+    if (e.key == "/" && !/INPUT|SELECT/.test(document.activeElement.tagName)) {
+      e.preventDefault();
+      $$("gq")?.focus();
+    }
+    if (e.key == "Enter" || e.key == " ") {
+      const active = document.activeElement;
+      if (active && !/INPUT|SELECT|TEXTAREA|BUTTON|A/.test(active.tagName)) {
+        if (active.classList && active.classList.contains("clk")) {
+          e.preventDefault();
+          active.click();
+          return;
+        }
+        if (active.hasAttribute("data-kpi-route") || active.hasAttribute("data-pipe-route")) {
+          e.preventDefault();
+          active.click();
+          return;
+        }
       }
     }
-  }
-});
-new MutationObserver(()=>CG.update(ctx())).observe(document.documentElement,{attributes:true,attributeFilter:["data-theme"]});
-$$("menu").onclick=()=>document.body.classList.toggle("navopen");$$("scrim").onclick=()=>document.body.classList.remove("navopen");window.addEventListener("hashchange",()=>document.body.classList.remove("navopen"));
-setTimeout(loadMetrics,0);setTimeout(loadOverviewStats,50);setInterval(loadMetrics,3000);setInterval(()=>{if(route()=="events")loadEvents()},2000);setInterval(()=>{if(route()=="overview")loadOverviewStats()},5000);
-return{overview,findings,events,audit,graph,lab,alerts,incidents,remediation,cost,architecture,demo,portfolio,bind,slot,q:()=>Q,open:openDrawer}})();
+  });
+
+  // Repaint ECharts canvases when light/dark theme attribute changes on <html>.
+  new MutationObserver(() => CG.update(ctx())).observe(document.documentElement, {
+    attributes: true,
+    attributeFilter: ["data-theme"]
+  });
+
+  // Mobile responsive navigation drawer toggle and backdrop handlers.
+  $$("menu").onclick = () => document.body.classList.toggle("navopen");
+  $$("scrim").onclick = () => document.body.classList.remove("navopen");
+  window.addEventListener("hashchange", () => document.body.classList.remove("navopen"));
+
+  // Periodic background polling for telemetry charts, event log, and overview KPIs.
+  setTimeout(loadMetrics, 0);
+  setTimeout(loadOverviewStats, 50);
+  setInterval(loadMetrics, 3000);
+  setInterval(() => {
+    if (route() == "events") loadEvents();
+  }, 2000);
+  setInterval(() => {
+    if (route() == "overview") loadOverviewStats();
+  }, 5000);
+
+  // Public API consumed by index.html router and event handlers.
+  return {
+    overview,
+    findings,
+    events,
+    audit,
+    graph,
+    lab,
+    alerts,
+    incidents,
+    remediation,
+    cost,
+    architecture,
+    demo,
+    portfolio,
+    bind,
+    slot,
+    q: () => Q,
+    open: openDrawer
+  };
+})();

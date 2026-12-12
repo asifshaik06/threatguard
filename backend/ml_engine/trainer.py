@@ -29,13 +29,17 @@ Interactions with other modules:
 # ============================================================================
 # 1. Model, Data, and Persistence Imports
 # ============================================================================
+from datetime import datetime, timezone
 import glob
+import hashlib
 import os
+import platform
 from typing import Any, Dict, List, Optional, Tuple
 
 import joblib
 import numpy as np
 import pandas as pd
+import sklearn
 
 # Unsupervised scikit-learn anomaly detection algorithms and standardization scaler.
 from sklearn.ensemble import IsolationForest
@@ -52,6 +56,7 @@ from sklearn.svm import OneClassSVM
 from backend.ml_engine.pipeline import (
     FEATURES,
     LOG_FEATURES,
+    MIN_ERROR_RATIO_CALLS,
     START,
     gen_attacks,
     gen_benign,
@@ -63,8 +68,9 @@ from backend.ml_engine.pipeline import (
 # ============================================================================
 # 2. Training, Scaling, Algorithm, and Threshold Configuration Constants
 # ============================================================================
-# Human-readable labels for the four detectors benchmarked in ThreatGuard.
+# Human-readable labels for the detectors benchmarked in ThreatGuard.
 DETECTOR_NAMES: Dict[str, str] = {
+    "or_ensemble": "OR Ensemble (IF+Z)",
     "zscore": "Z-score",
     "isolation_forest": "Isolation Forest",
     "lof": "LocalOutlierFactor",
@@ -73,7 +79,7 @@ DETECTOR_NAMES: Dict[str, str] = {
 
 # Temporal dataset boundaries (matching the 21-day synthetic simulation horizon):
 # - Days 0 to 9   -> Benign training windows (used to fit scaler and ML models)
-# - Days 10 to 13 -> Benign validation windows (used only to set 99th-percentile thresholds)
+# - Days 10 to 13 -> Benign validation windows (used only to set thresholds)
 # - Days 14 to 20 -> Held-out benign + injected attack test windows
 TRAIN_END: pd.Timestamp = START + pd.Timedelta(days=10)
 VAL_END: pd.Timestamp = START + pd.Timedelta(days=14)
@@ -82,13 +88,21 @@ VAL_END: pd.Timestamp = START + pd.Timedelta(days=14)
 # (e.g., `sensitive_count = 0` in training) cannot divide by near-zero std.
 ZSCORE_VARIANCE_FLOOR: float = 0.1
 
-# 99th percentile on benign validation windows targets ~1% false-positive rate.
+# Quantiles on benign validation windows: 0.99 for individual models, 0.995 per detector in OR ensemble.
 CALIBRATION_QUANTILE: float = 0.99
+CALIBRATION_QUANTILE_ENSEMBLE: float = 0.995
 
-# Provenance metadata stored inside `models/baseline_v1.joblib`.
+# Runtime detector modes selectable via DETECTOR_MODE.
+DETECTOR_MODES: Tuple[str, str] = ("ensemble", "isolation_forest")
+DEFAULT_DETECTOR_MODE: str = "ensemble"
+
+# Provenance metadata stored inside `models/baseline_v2.joblib`.
 WINDOW_SIZE: str = "5min"
 THRESHOLD_RULE: str = "99th percentile of benign validation scores"
-DEFAULT_MODEL_PATH: str = "models/baseline_v1.joblib"
+ENSEMBLE_THRESHOLD_RULE: str = (
+    "99.5th percentile per detector (Isolation Forest OR Z-score) on benign validation scores"
+)
+DEFAULT_MODEL_PATH: str = "models/baseline_v2.joblib"
 
 # Exact hyperparameters used to build the three scikit-learn estimators.
 ISOLATION_FOREST_PARAMS: Dict[str, Any] = {
@@ -493,26 +507,26 @@ def fit_scaler_and_detectors(
 # ============================================================================
 # 6. Anomaly Scoring & Threshold Calibration
 # ============================================================================
+def compute_or_ensemble_scores(
+    scores_if: np.ndarray,
+    scores_z: np.ndarray,
+    ensemble_thresholds: Dict[str, float],
+) -> np.ndarray:
+    """Compute normalized OR-ensemble scores where values > 1.0 trigger an alert."""
+    thr_if = max(float(ensemble_thresholds["isolation_forest"]), 1e-9)
+    thr_z = max(float(ensemble_thresholds["zscore"]), 1e-9)
+    return np.maximum(scores_if / thr_if, scores_z / thr_z)
+
+
 def score_all_detectors(
     scaler: StandardScaler,
     models: Dict[str, Any],
     X_preprocessed: np.ndarray,
+    ensemble_thresholds: Optional[Dict[str, float]] = None,
 ) -> Dict[str, np.ndarray]:
     """
-    Compute continuous anomaly scores for Z-score, Isolation Forest, LOF, and One-Class SVM.
-
-    How ThreatGuard normalizes score polarity:
-    In scikit-learn, `score_samples(Z)` returns higher numbers for normal inliers and
-    lower numbers for anomalies. Negating `-estimator.score_samples(Z)` reverses that
-    so **higher score always means higher anomaly severity** across every detector.
-
-    Args:
-        scaler: Fitted `StandardScaler` from `fit_scaler_and_detectors`.
-        models: Fitted models dict (`isolation_forest`, `lof`, `ocsvm`).
-        X_preprocessed: Preprocessed feature matrix from `preprocess_window_features`.
-
-    Returns:
-        Dict mapping `"zscore"`, `"isolation_forest"`, `"lof"`, `"ocsvm"` to 1D float arrays.
+    Compute continuous anomaly scores for Z-score, Isolation Forest, LOF, and One-Class SVM
+    (and `or_ensemble` when `ensemble_thresholds` is supplied).
     """
     X_scaled = scaler.transform(X_preprocessed)
 
@@ -523,7 +537,32 @@ def score_all_detectors(
 
     for name, estimator in models.items():
         scores[name] = -estimator.score_samples(X_scaled)
+
+    if ensemble_thresholds and "isolation_forest" in scores and "zscore" in scores:
+        scores["or_ensemble"] = compute_or_ensemble_scores(
+            scores["isolation_forest"],
+            scores["zscore"],
+            ensemble_thresholds,
+        )
     return scores
+
+
+def calibrate_ensemble_thresholds(
+    scaler: StandardScaler,
+    models: Dict[str, Any],
+    X_val_benign: np.ndarray,
+    quantile: float = CALIBRATION_QUANTILE_ENSEMBLE,
+) -> Dict[str, float]:
+    """
+    Calibrate per-detector thresholds at the 99.5th percentile of benign validation scores
+    for the OR ensemble (Isolation Forest OR Z-score).
+    """
+    val_scores = score_all_detectors(scaler, models, X_val_benign)
+    return {
+        name: float(np.quantile(val_scores[name], quantile))
+        for name in ("isolation_forest", "zscore")
+        if name in val_scores
+    }
 
 
 def calibrate_thresholds(
@@ -599,20 +638,25 @@ def evaluate_controlled_benchmark(
     scaler: StandardScaler,
     models: Dict[str, Any],
     thresholds: Dict[str, float],
+    ensemble_thresholds: Optional[Dict[str, float]] = None,
 ) -> Dict[str, Dict[str, Any]]:
     """
-    Evaluate all four detectors on unseen held-out synthetic benign + attack windows.
+    Evaluate all detectors on unseen held-out synthetic benign + attack windows.
 
-    Computes Precision, Recall, F1, PR-AUC, benign false-positive rate, and
+    Computes Precision, Recall, F1, PR-AUC, ROC-AUC, benign false-positive rate, and
     false alarms per simulated hour, plus a slice excluding post-attack benign windows
     when `post_attack` tagging is present.
     """
     s_benign = score_all_detectors(
-        scaler, models, preprocess_window_features(test_benign)
+        scaler, models, preprocess_window_features(test_benign), ensemble_thresholds
     )
     s_attack = score_all_detectors(
-        scaler, models, preprocess_window_features(test_attacks)
+        scaler, models, preprocess_window_features(test_attacks), ensemble_thresholds
     )
+    eval_thresholds = dict(thresholds)
+    if ensemble_thresholds and "or_ensemble" in s_benign:
+        eval_thresholds["or_ensemble"] = 1.0
+
     duration_hours = max(
         (test_benign.win.max() - test_benign.win.min()).total_seconds() / 3600,
         1.0,
@@ -629,8 +673,8 @@ def evaluate_controlled_benchmark(
     else:
         clean_duration_hours = duration_hours
 
-    results: Dict[str, Dict[str, Any]] = {k: {} for k in thresholds}
-    for name, tau in thresholds.items():
+    results: Dict[str, Dict[str, Any]] = {k: {} for k in eval_thresholds}
+    for name, tau in eval_thresholds.items():
         results[name]["controlled"] = _compute_binary_metrics(
             s_benign[name],
             s_attack[name],
@@ -654,19 +698,25 @@ def evaluate_real_attack_datasets(
     models: Dict[str, Any],
     thresholds: Dict[str, float],
     results: Dict[str, Dict[str, Any]],
+    ensemble_thresholds: Optional[Dict[str, float]] = None,
 ) -> None:
-    """Measure per-file detection recall across real Splunk CloudTrail attack logs."""
+    """Measure per-file detection recall across Splunk CloudTrail development cases."""
     if not attack_folder or not os.path.isdir(attack_folder):
         return
+    eval_thresholds = dict(thresholds)
+    if ensemble_thresholds:
+        eval_thresholds["or_ensemble"] = 1.0
     for name, path in discover_cloudtrail_files(attack_folder):
         w = windows(to_frame(read_records(path), name, 1))
         if w.empty:
             continue
         scores = score_all_detectors(
-            scaler, models, preprocess_window_features(w)
+            scaler, models, preprocess_window_features(w), ensemble_thresholds
         )
-        for detector_key, tau in thresholds.items():
-            results[detector_key].setdefault("new_real_recall", {})[name] = dict(
+        for detector_key, tau in eval_thresholds.items():
+            if detector_key not in scores:
+                continue
+            results.setdefault(detector_key, {}).setdefault("new_real_recall", {})[name] = dict(
                 windows=len(w),
                 recall=round(float(classify_scores(scores[detector_key], tau).mean()), 3),
             )
@@ -679,21 +729,10 @@ def evaluate_unlabelled_flaws_logs(
     models: Dict[str, Any],
     thresholds: Dict[str, float],
     results: Dict[str, Dict[str, Any]],
+    ensemble_thresholds: Optional[Dict[str, float]] = None,
 ) -> Optional[pd.DataFrame]:
     """
-    Evaluate real unlabelled flaws.cloud chunks and return top-50 Isolation Forest windows.
-
-    Args:
-        flaws_folder: Folder containing `flaws_cloudtrail*.json.gz` files.
-        file_limit: Number of log chunks to read (`None` or `-1` reads all).
-        scaler: Fitted `StandardScaler`.
-        models: Fitted unsupervised models dict.
-        thresholds: Calibrated thresholds dict.
-        results: Evaluation dict updated in place under `"old_real_unlabelled"`.
-
-    Returns:
-        Top-50 suspicious windows DataFrame (sorted descending by Isolation Forest score),
-        or `None` if no files exist in `flaws_folder`.
+    Evaluate real unlabelled flaws.cloud chunks and return top-50 OR-ensemble/IF windows.
     """
     if not flaws_folder or not os.path.isdir(flaws_folder):
         return None
@@ -705,16 +744,24 @@ def evaluate_unlabelled_flaws_logs(
         return None
 
     w = windows(pd.concat(chunks).sort_values("time"))
-    scores = score_all_detectors(scaler, models, preprocess_window_features(w))
-    for detector_key, tau in thresholds.items():
-        results[detector_key]["old_real_unlabelled"] = dict(
+    scores = score_all_detectors(
+        scaler, models, preprocess_window_features(w), ensemble_thresholds
+    )
+    eval_thresholds = dict(thresholds)
+    if ensemble_thresholds and "or_ensemble" in scores:
+        eval_thresholds["or_ensemble"] = 1.0
+    for detector_key, tau in eval_thresholds.items():
+        if detector_key not in scores:
+            continue
+        results.setdefault(detector_key, {})["old_real_unlabelled"] = dict(
             windows=len(w),
             alert_rate=round(
                 float(classify_scores(scores[detector_key], tau).mean()), 4
             ),
         )
+    sort_col = scores.get("or_ensemble", scores["isolation_forest"])
     return (
-        w.assign(score=scores["isolation_forest"])
+        w.assign(score=sort_col)
         .sort_values("score", ascending=False)
         .head(50)
     )
@@ -723,20 +770,63 @@ def evaluate_unlabelled_flaws_logs(
 # ============================================================================
 # 8. Model Bundle Packaging, Serialization, Loading, and Comparison
 # ============================================================================
+def compute_training_data_hash(train_df: pd.DataFrame) -> str:
+    """Compute a deterministic SHA-256 hash over training principal, window, and 12 features."""
+    cols = [c for c in ("principal", "win", *FEATURES) if c in train_df.columns]
+    canonical = train_df[cols].sort_values([c for c in ("principal", "win") if c in cols]).reset_index(drop=True)
+    csv_bytes = canonical.to_csv(index=False).encode("utf-8")
+    return hashlib.sha256(csv_bytes).hexdigest()
+
+
 def build_model_bundle(
     scaler: StandardScaler,
     models: Dict[str, Any],
     thresholds: Dict[str, float],
+    ensemble_thresholds: Optional[Dict[str, float]] = None,
+    training_metadata: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
-    """Assemble the standard ThreatGuard `.joblib` model card and estimator bundle."""
+    """Assemble the ThreatGuard `.joblib` model card, statistics, thresholds, and provenance."""
+    std_floored = np.maximum(np.sqrt(scaler.var_), ZSCORE_VARIANCE_FLOOR)
+    zscore_stats = {
+        "mean": scaler.mean_.tolist(),
+        "var": scaler.var_.tolist(),
+        "std_floored": std_floored.tolist(),
+        "variance_floor": ZSCORE_VARIANCE_FLOOR,
+        "features": list(FEATURES),
+        "log_features": list(LOG_FEATURES),
+    }
+    ens_thr = dict(ensemble_thresholds or {})
+    metadata = {
+        "artifact_version": "v2" if ens_thr else "v1",
+        "created_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "error_ratio_definition": f"min_calls_guard_{MIN_ERROR_RATIO_CALLS} (0.0 when call_count < {MIN_ERROR_RATIO_CALLS})",
+        "package_versions": {
+            "python": platform.python_version(),
+            "numpy": np.__version__,
+            "pandas": pd.__version__,
+            "scikit_learn": sklearn.__version__,
+            "joblib": joblib.__version__,
+        },
+        "thresholds": dict(thresholds),
+        "ensemble_thresholds": ens_thr,
+    }
+    if training_metadata:
+        metadata.update(training_metadata)
+
     return dict(
         scaler=scaler,
         models=models,
         thresholds=thresholds,
+        ensemble_thresholds=ens_thr,
+        zscore_stats=zscore_stats,
         features=FEATURES,
         log_features=LOG_FEATURES,
         window=WINDOW_SIZE,
         threshold_rule=THRESHOLD_RULE,
+        ensemble_threshold_rule=ENSEMBLE_THRESHOLD_RULE,
+        detector_modes=list(DETECTOR_MODES),
+        default_detector_mode=DEFAULT_DETECTOR_MODE,
+        metadata=metadata,
     )
 
 
@@ -769,16 +859,15 @@ def compare_bundles(
 ) -> Dict[str, Any]:
     """
     Verify prediction, threshold, feature, and score parity between two model bundles.
-
-    Used by `--verify-only` to prove that reproducible training matches the preserved
-    `models/baseline_v1.joblib` artifact without overwriting production weights.
     """
     X_eval = preprocess_window_features(evaluation_windows)
+    ref_ens = reference_bundle.get("ensemble_thresholds") or None
+    cand_ens = candidate_bundle.get("ensemble_thresholds") or None
     scores_ref = score_all_detectors(
-        reference_bundle["scaler"], reference_bundle["models"], X_eval
+        reference_bundle["scaler"], reference_bundle["models"], X_eval, ref_ens
     )
     scores_cand = score_all_detectors(
-        candidate_bundle["scaler"], candidate_bundle["models"], X_eval
+        candidate_bundle["scaler"], candidate_bundle["models"], X_eval, cand_ens
     )
 
     threshold_diffs = {
@@ -787,9 +876,21 @@ def compare_bundles(
             - float(candidate_bundle["thresholds"][k])
         )
         for k in reference_bundle["thresholds"]
+        if k in candidate_bundle["thresholds"]
     }
+    ensemble_threshold_diffs = (
+        {
+            k: abs(float(ref_ens[k]) - float(cand_ens[k]))
+            for k in ref_ens
+            if cand_ens and k in cand_ens
+        }
+        if ref_ens and cand_ens
+        else {}
+    )
     detector_diffs: Dict[str, Dict[str, Any]] = {}
     for k in reference_bundle["thresholds"]:
+        if k not in scores_cand:
+            continue
         pred_ref = classify_scores(scores_ref[k], reference_bundle["thresholds"][k])
         pred_cand = classify_scores(scores_cand[k], candidate_bundle["thresholds"][k])
         detector_diffs[k] = {
@@ -797,6 +898,19 @@ def compare_bundles(
             "prediction_mismatches": int(np.sum(pred_ref != pred_cand)),
             "total_windows": int(len(pred_ref)),
         }
+    if "or_ensemble" in scores_ref and "or_ensemble" in scores_cand:
+        pred_ref = classify_scores(scores_ref["or_ensemble"], 1.0)
+        pred_cand = classify_scores(scores_cand["or_ensemble"], 1.0)
+        detector_diffs["or_ensemble"] = {
+            "max_score_diff": float(
+                np.max(np.abs(scores_ref["or_ensemble"] - scores_cand["or_ensemble"]))
+            ),
+            "prediction_mismatches": int(np.sum(pred_ref != pred_cand)),
+            "total_windows": int(len(pred_ref)),
+        }
+
+    ref_hash = (reference_bundle.get("metadata") or {}).get("training_data_hash")
+    cand_hash = (candidate_bundle.get("metadata") or {}).get("training_data_hash")
 
     return {
         "features_identical": (
@@ -807,6 +921,8 @@ def compare_bundles(
             list(reference_bundle.get("log_features", []))
             == list(candidate_bundle.get("log_features", []))
         ),
+        "training_data_hash_identical": (ref_hash == cand_hash) if (ref_hash and cand_hash) else None,
         "threshold_diffs": threshold_diffs,
+        "ensemble_threshold_diffs": ensemble_threshold_diffs,
         "detector_diffs": detector_diffs,
     }

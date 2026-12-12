@@ -1,17 +1,38 @@
-"""Data models for ThreatGuard Security Operations Center (SOC) Layer.
-
-Defines Pydantic schemas for:
-- Alerts (lifecycle, severity, detection source, raw event evidence, timeline)
-- Incidents (incident response lifecycle, containment, response actions, notes)
-- Remediations (independent verification states PASS/PARTIAL/FAIL, before/after diffs, rollback)
 """
+File: backend/soc/models.py
+
+Purpose:
+Defines Pydantic data models and lifecycle enumerations for ThreatGuard's Security
+Operations Center (SOC) layer: Alerts, Incidents, and Remediation Tasks.
+
+Why this file is used:
+Alerts, Incidents, and Remediations each have distinct multi-stage workflows (e.g., an
+alert can be Resolved while its escalated incident remains Open, and a remediation task
+must track independent PASS/PARTIAL/FAIL verification). Having strict Pydantic schemas
+ensures API responses and store operations remain consistent.
+
+Project module:
+Backend SOC Operations Layer (`backend.soc`)
+
+Interactions with other modules:
+- `backend/soc/store.py`: Instantiates, updates, and queries `AlertRecord`, `IncidentRecord`, and `RemediationTask`.
+- `backend/soc/api.py`: Parses request status transitions and serializes these models as JSON.
+- `app.py` & `backend/posture.py`: Inspect `AlertSeverity`, `RemediationStatus`, and `VerificationState`.
+- `backend/cost/remediation.py`: Creates and verifies `RemediationTask` objects for FinOps findings.
+"""
+
+# Standard library imports for lifecycle enums, timestamps, and typing annotations.
 from enum import Enum
 import time
 from typing import Any, Dict, List, Literal, Optional
+
+# Third-party Pydantic import for model validation and deep copying.
 from pydantic import BaseModel, Field
 
 
 class AlertSeverity(str, Enum):
+    """Severity levels assigned to SOC security alerts."""
+
     CRITICAL = "Critical"
     HIGH = "High"
     MEDIUM = "Medium"
@@ -20,6 +41,8 @@ class AlertSeverity(str, Enum):
 
 
 class AlertStatus(str, Enum):
+    """Triage lifecycle states for an individual SOC alert."""
+
     NEW = "New"
     ACKNOWLEDGED = "Acknowledged"
     INVESTIGATING = "Investigating"
@@ -28,6 +51,8 @@ class AlertStatus(str, Enum):
 
 
 class IncidentSeverity(str, Enum):
+    """Severity tiers for escalated security incidents."""
+
     CRITICAL = "Critical"
     HIGH = "High"
     MEDIUM = "Medium"
@@ -35,6 +60,8 @@ class IncidentSeverity(str, Enum):
 
 
 class IncidentStatus(str, Enum):
+    """Six-stage SOC incident response lifecycle."""
+
     TRIAGE = "Triage"
     INVESTIGATION = "Investigation"
     CONTAINMENT = "Containment"
@@ -44,6 +71,8 @@ class IncidentStatus(str, Enum):
 
 
 class RemediationStatus(str, Enum):
+    """Governance lifecycle for Human-in-the-Loop remediation tasks."""
+
     PENDING = "Pending"
     APPROVED = "Approved"
     IN_PROGRESS = "In Progress"
@@ -55,6 +84,8 @@ class RemediationStatus(str, Enum):
 
 
 class VerificationState(str, Enum):
+    """Outcome of independent post-remediation security verification."""
+
     PASS = "PASS"
     PARTIAL = "PARTIAL"
     FAIL = "FAIL"
@@ -62,14 +93,15 @@ class VerificationState(str, Enum):
 
 
 class AlertRecord(BaseModel):
-    """Complete security alert representation."""
+    """Complete SOC security alert record including ML XAI metadata and incident linkage."""
+
     id: str
     title: str
     severity: AlertSeverity
     affected_resource: str
     account_id: str = "123456789012"
     environment: str = "Moto Simulated Cloud"
-    detection_source: str = "Rule Engine"  # "Rule Engine", "ML Anomaly Detector", "IAM Graph", "Simulation Lab"
+    detection_source: str = "Rule Engine"
     category: str = "Threat Detection"
     timestamp: str = Field(default_factory=lambda: time.strftime("%Y-%m-%d %H:%M:%S"))
     status: AlertStatus = AlertStatus.NEW
@@ -81,6 +113,7 @@ class AlertRecord(BaseModel):
     risk_score: int = 75
     ml_anomaly_score: Optional[float] = None
     ml_explanation: Optional[Dict[str, Any]] = None
+    triggered_by: Optional[str] = None
     principal_id: Optional[str] = None
     attack_path_id: Optional[str] = None
     incident_id: Optional[str] = None
@@ -90,7 +123,8 @@ class AlertRecord(BaseModel):
 
 
 class IncidentRecord(BaseModel):
-    """Complete security incident lifecycle representation."""
+    """Complete 6-stage SOC incident response record with containment and closure evidence."""
+
     id: str
     title: str
     severity: IncidentSeverity
@@ -108,7 +142,6 @@ class IncidentRecord(BaseModel):
     timeline: List[Dict[str, Any]] = Field(default_factory=list)
     containment_evidence: Optional[Dict[str, Any]] = None
     closure_reason: Optional[str] = None
-    # Enriched escalation context
     escalation_evidence: Optional[Dict[str, Any]] = None
     detection_source: str = ""
     mitre_technique: str = ""
@@ -117,7 +150,8 @@ class IncidentRecord(BaseModel):
 
 
 class RemediationTask(BaseModel):
-    """Actionable remediation workflow with independent verification."""
+    """Human-approved remediation task with before/after config diffs and verification state."""
+
     id: str
     related_finding_id: Optional[str] = None
     related_alert_id: Optional[str] = None

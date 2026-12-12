@@ -1,69 +1,143 @@
-/* ECharts wrappers. Chart elements persist across page re-renders, so data updates animate smoothly. */
-const CG=(()=>{
-const RM=matchMedia("(prefers-reduced-motion: reduce)").matches,CH={};
-const cv=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
-const empty=m=>({animation:false,xAxis:{show:false},yAxis:{show:false},series:[],graphic:{type:"text",left:"center",top:"middle",style:{text:m,fill:cv("--sub")||"#78879A",fontSize:12}}});
+/*
+ * File: static/charts.js
+ *
+ * Purpose:
+ * Apache ECharts visualization module (`CG`) for ThreatGuard.
+ *
+ * Why this file is used:
+ * ThreatGuard's dashboard displays 10 distinct interactive visualizations (posture
+ * timeline, ML anomaly scatter + threshold, event activity bars, severity breakdown,
+ * detection/remediation times, ML detector comparison, flaws.cloud calibration,
+ * IAM capability graph, isolated lab scenario graph, and FinOps cost bars).
+ * Keeping ECharts instances cached in `CH` lets live 3-second polling update data
+ * smoothly without destroying user zoom, pan, or force-graph drag positions.
+ *
+ * Connections to other modules:
+ * - `static/vendor/echarts.min.js`: Global `echarts` library loaded before this file.
+ * - `static/index.html`: Supplies CSS theme variables (`--bg`, `--mu`, `--ac`, etc.)
+ *   and calls `CG.update(ctx())` when sidebar toggles.
+ * - `static/views.js`: Calls `CG.mount(ctx())` after rendering views and `CG.update(ctx())`
+ *   when `/api/metrics` refreshes or theme changes.
+ */
 
-function base(){
-  const mu=cv("--mu")||"#9BAABD",ln=cv("--ln")||"#303B49",sf2=cv("--sf2")||"#202936",tx=cv("--tx")||"#DCE5EF",sub=cv("--sub")||"#78879A";
-  return{
-    mu,ln,sf2,tx,sub,
-    o:{
-      animation:!RM,
-      animationDuration:800,
-      animationDurationUpdate:400,
-      animationEasing:"cubicOut",
-      animationEasingUpdate:"cubicInOut",
-      textStyle:{color:mu,fontFamily:'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif'},
-      grid:{left:48,right:16,top:28,bottom:28},
-      tooltip:{
-        trigger:"axis",
-        backgroundColor:sf2,
-        borderColor:ln,
-        borderWidth:1,
-        padding:[8,12],
-        textStyle:{color:tx,fontSize:12},
-        extraCssText:"box-shadow: 0 4px 12px rgba(0,0,0,0.3); border-radius: 6px; backdrop-filter: blur(4px);"
-      }
-    },
-    ax:o=>Object.assign({
-      axisLine:{lineStyle:{color:ln}},
-      axisTick:{show:false},
-      axisLabel:{color:mu,fontSize:11,hideOverlap:true},
-      splitLine:{lineStyle:{color:ln,opacity:0.3}}
-    },o),
-    lg:{
-      show:true,
-      top:0,
-      right:0,
-      textStyle:{color:mu,fontSize:11},
-      itemWidth:10,
-      itemHeight:10
+const CG = (() => {
+  // Respect OS-level reduced-motion accessibility setting and keep chart instances in CH.
+  const RM = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const CH = {};
+
+  // Read live CSS custom property values so charts automatically adapt to Dark/Light theme.
+  const cv = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+
+  // Helper returning an empty-state ECharts option when backend telemetry has not arrived yet.
+  const empty = m => ({
+    animation: false,
+    xAxis: { show: false },
+    yAxis: { show: false },
+    series: [],
+    graphic: {
+      type: "text",
+      left: "center",
+      top: "middle",
+      style: { text: m, fill: cv("--sub") || "#78879A", fontSize: 12 }
     }
-  };
-}
+  });
 
-function formatTime12(val, includeSec = false) {
-  if (val === null || val === undefined) return "";
-  const d = (typeof val === "number" && val < 1e11) ? new Date(val * 1000) : new Date(val);
-  if (isNaN(d.getTime())) return "";
-  let hours = d.getHours();
-  const minutes = String(d.getMinutes()).padStart(2, "0");
-  const ampm = hours >= 12 ? "PM" : "AM";
-  hours = hours % 12;
-  hours = hours ? hours : 12;
-  if (includeSec) {
-    const seconds = String(d.getSeconds()).padStart(2, "0");
-    return `${hours}:${minutes}:${seconds} ${ampm}`;
+  /**
+   * Build shared ECharts styling defaults (colors, grid margins, tooltips, axes, legend)
+   * derived from the active CSS theme tokens.
+   */
+  function base() {
+    const mu = cv("--mu") || "#9BAABD";
+    const ln = cv("--ln") || "#303B49";
+    const sf2 = cv("--sf2") || "#202936";
+    const tx = cv("--tx") || "#DCE5EF";
+    const sub = cv("--sub") || "#78879A";
+    return {
+      mu,
+      ln,
+      sf2,
+      tx,
+      sub,
+      o: {
+        animation: !RM,
+        animationDuration: 800,
+        animationDurationUpdate: 400,
+        animationEasing: "cubicOut",
+        animationEasingUpdate: "cubicInOut",
+        textStyle: {
+          color: mu,
+          fontFamily: 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif'
+        },
+        grid: { left: 48, right: 16, top: 28, bottom: 28 },
+        tooltip: {
+          trigger: "axis",
+          backgroundColor: sf2,
+          borderColor: ln,
+          borderWidth: 1,
+          padding: [8, 12],
+          textStyle: { color: tx, fontSize: 12 },
+          extraCssText:
+            "box-shadow: 0 4px 12px rgba(0,0,0,0.3); border-radius: 6px; backdrop-filter: blur(4px);"
+        }
+      },
+      ax: o =>
+        Object.assign(
+          {
+            axisLine: { lineStyle: { color: ln } },
+            axisTick: { show: false },
+            axisLabel: { color: mu, fontSize: 11, hideOverlap: true },
+            splitLine: { lineStyle: { color: ln, opacity: 0.3 } }
+          },
+          o
+        ),
+      lg: {
+        show: true,
+        top: 0,
+        right: 0,
+        textStyle: { color: mu, fontSize: 11 },
+        itemWidth: 10,
+        itemHeight: 10
+      }
+    };
   }
-  return `${hours}:${minutes} ${ampm}`;
-}
 
-const hm = t => formatTime12(t, false);
-const NM={zscore:"Z-score",isolation_forest:"Isolation Forest",lof:"LocalOutlierFactor",ocsvm:"OneClassSVM"};
-const esc=s=>String(s==null?"":s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+  /**
+   * Format a UNIX epoch timestamp (seconds or milliseconds) into 12-hour clock string.
+   */
+  function formatTime12(val, includeSec = false) {
+    if (val === null || val === undefined) return "";
+    const d = typeof val === "number" && val < 1e11 ? new Date(val * 1000) : new Date(val);
+    if (isNaN(d.getTime())) return "";
+    let hours = d.getHours();
+    const minutes = String(d.getMinutes()).padStart(2, "0");
+    const ampm = hours >= 12 ? "PM" : "AM";
+    hours = hours % 12;
+    hours = hours ? hours : 12;
+    if (includeSec) {
+      const seconds = String(d.getSeconds()).padStart(2, "0");
+      return `${hours}:${minutes}:${seconds} ${ampm}`;
+    }
+    return `${hours}:${minutes} ${ampm}`;
+  }
 
-const B={
+  const hm = t => formatTime12(t, false);
+  const NM = {
+    or_ensemble: "OR Ensemble (IF+Z)",
+    zscore: "Z-score",
+    isolation_forest: "Isolation Forest",
+    lof: "LocalOutlierFactor",
+    ocsvm: "OneClassSVM"
+  };
+  const esc = s =>
+    String(s == null ? "" : s).replace(/[&<>"]/g, c => ({
+      "&": "&amp;",
+      "<": "&lt;",
+      ">": "&gt;",
+      '"': "&quot;"
+    }[c]));
+
+  // Chart option builders keyed by `<div class="cslot" data-key="...">`.
+  const B = {
   posture(D){
     const{o,ax,tx}=base(),p=D.M.posture;
     if(!p||!p.length)return empty("Collecting posture samples...");
@@ -135,7 +209,7 @@ const B={
 
   anomaly(D){
     const{o,ax,mu,tx,ln,sf2,sub}=base(),a=D.M.anomaly;
-    const thr=(typeof D.M.threshold==='number'&&!isNaN(D.M.threshold))?D.M.threshold:0.610;
+    const thr=(typeof D.M.threshold==='number'&&!isNaN(D.M.threshold))?D.M.threshold:1.0;
     if(!a||!a.length)return empty("Waiting for scored telemetry...");
     const baselineCol = "#71717A"; // Neutral secondary grey for normal baseline
     const anomalyCol = "#F85149";  // Coral red for anomalous observations
@@ -834,88 +908,124 @@ B.cost_services=function(D){
   };
 };
 
-function paint(k,D){
-  const c=CH[k];
-  if(!c||!c.inst||!c.el.isConnected||!B[k])return;
-  // Guard force-directed graph setOption so periodic 3s polling does NOT reset user nodes, zoom, or hover states!
-  if(k==="iam_graph"||k==="scenario_graph"){
-    const g=k==="iam_graph"?((D&&D.GRAPH)||window.GRAPH):((D&&D.SCENARIO_GRAPH)||window.SCENARIO_GRAPH);
-    const filterKey=`${k}:${window.GRAPH_FILTER_NODE_TYPE||""}:${window.GRAPH_FILTER_REL_TYPE||""}:${window.GRAPH_SEARCH_QUERY||""}:${(g&&g.nodes&&g.nodes.length)||0}:${(g&&g.links&&g.links.length)||0}:${window._GRAPH_VER||0}`;
-    if(c._lastKey===filterKey&&c._hasRendered){
+/**
+ * Push updated option configuration into an already-mounted ECharts instance.
+ * Preserves graph layout/zoom state on periodic 3-second polling so user panning is never reset.
+ */
+function paint(k, D) {
+  const c = CH[k];
+  if (!c || !c.inst || !c.el.isConnected || !B[k]) return;
+
+  // Guard force-directed graph setOption so periodic polling does not reset drag/zoom state.
+  if (k === "iam_graph" || k === "scenario_graph") {
+    const g =
+      k === "iam_graph"
+        ? (D && D.GRAPH) || window.GRAPH
+        : (D && D.SCENARIO_GRAPH) || window.SCENARIO_GRAPH;
+    const filterKey =
+      `${k}:${window.GRAPH_FILTER_NODE_TYPE || ""}:${window.GRAPH_FILTER_REL_TYPE || ""}:` +
+      `${window.GRAPH_SEARCH_QUERY || ""}:${(g && g.nodes && g.nodes.length) || 0}:` +
+      `${(g && g.links && g.links.length) || 0}:${window._GRAPH_VER || 0}`;
+    if (c._lastKey === filterKey && c._hasRendered) {
       return;
     }
-    c._lastKey=filterKey;
-    c._hasRendered=true;
+    c._lastKey = filterKey;
+    c._hasRendered = true;
   }
-  const o=B[k](D),e=!!o.graphic;
-  const isGraph = (k === "iam_graph" || k === "scenario_graph");
-  if(k === "anomaly"){
-    if(window._ANOMALY_ZOOM && o.dataZoom && o.dataZoom.length){
+
+  const o = B[k](D);
+  const e = !!o.graphic;
+  const isGraph = k === "iam_graph" || k === "scenario_graph";
+  if (k === "anomaly") {
+    // Re-apply saved user dataZoom range so incoming telemetry ticks do not reset zoom.
+    if (window._ANOMALY_ZOOM && o.dataZoom && o.dataZoom.length) {
       o.dataZoom.forEach(dz => {
-        if(window._ANOMALY_ZOOM.startValue !== undefined && window._ANOMALY_ZOOM.endValue !== undefined){
+        if (
+          window._ANOMALY_ZOOM.startValue !== undefined &&
+          window._ANOMALY_ZOOM.endValue !== undefined
+        ) {
           dz.startValue = window._ANOMALY_ZOOM.startValue;
           dz.endValue = window._ANOMALY_ZOOM.endValue;
           delete dz.start;
           delete dz.end;
-        } else if(typeof window._ANOMALY_ZOOM.start === "number"){
+        } else if (typeof window._ANOMALY_ZOOM.start === "number") {
           dz.start = window._ANOMALY_ZOOM.start;
           dz.end = window._ANOMALY_ZOOM.end;
         }
       });
     }
-    c.inst.setOption(o, {notMerge: false, lazyUpdate: false});
-    if(window.updateResetZoomButton) window.updateResetZoomButton();
+    c.inst.setOption(o, { notMerge: false, lazyUpdate: false });
+    if (window.updateResetZoomButton) window.updateResetZoomButton();
   } else {
-    c.inst.setOption(o, {notMerge: !isGraph || c.empty !== e || e, lazyUpdate: false});
+    c.inst.setOption(o, {
+      notMerge: !isGraph || c.empty !== e || e,
+      lazyUpdate: false
+    });
   }
-  c.empty=e;
+  c.empty = e;
 }
 
-function mount(D){
-  document.querySelectorAll(".cslot").forEach(s=>{
-    const k=s.dataset.key;
-    if(!window.echarts){
-      s.textContent="Chart library not found. Download ECharts into static/vendor (see the setup steps).";
+/**
+ * Mount or re-attach cached ECharts containers into every `.cslot` element in the DOM.
+ */
+function mount(D) {
+  document.querySelectorAll(".cslot").forEach(s => {
+    const k = s.dataset.key;
+    if (!window.echarts) {
+      s.textContent =
+        "Chart library not found. Download ECharts into static/vendor (see the setup steps).";
       return;
     }
-    let c=CH[k];
-    if(!c){
-      const el=document.createElement("div");
-      el.style.cssText="width:100%;height:100%";
-      c=CH[k]={el,inst:null,empty:null,_lastKey:null,_hasRendered:false,_renderer:null};
-      if(window.ResizeObserver){
-        new ResizeObserver(()=>{if(c.inst&&c.el.isConnected)c.inst.resize()}).observe(el);
+    let c = CH[k];
+    if (!c) {
+      const el = document.createElement("div");
+      el.style.cssText = "width:100%;height:100%";
+      c = CH[k] = {
+        el,
+        inst: null,
+        empty: null,
+        _lastKey: null,
+        _hasRendered: false,
+        _renderer: null
+      };
+      if (window.ResizeObserver) {
+        new ResizeObserver(() => {
+          if (c.inst && c.el.isConnected) c.inst.resize();
+        }).observe(el);
       }
     }
     s.replaceChildren(c.el);
-    const targetRenderer = (k === "anomaly") ? "svg" : "canvas";
-    if(c && c.inst && c._renderer && c._renderer !== targetRenderer){
+    const targetRenderer = k === "anomaly" ? "svg" : "canvas";
+    if (c && c.inst && c._renderer && c._renderer !== targetRenderer) {
       c.inst.dispose();
       c.inst = null;
     }
-    if(!c.inst){
-      // Anomaly chart uses native vector SVG rendering for mathematically crisp 3.5px markers and native font text.
-      // Other five charts use Canvas with high-DPI supersampling (2.0 minimum DPR).
+    if (!c.inst) {
+      // Anomaly scatter uses crisp SVG; other charts use high-DPI Canvas (>= 2x).
       const dpr = Math.max(2, window.devicePixelRatio || 1);
-      c.inst=echarts.init(c.el,null,{
-        renderer:targetRenderer,
-        devicePixelRatio:dpr
+      c.inst = echarts.init(c.el, null, {
+        renderer: targetRenderer,
+        devicePixelRatio: dpr
       });
-      c._renderer=targetRenderer;
-      if(k==="iam_graph"||k==="scenario_graph"){
-        c.inst.on("click",params=>{
-          if(k==="scenario_graph"&&window.onScenarioGraphClick)window.onScenarioGraphClick(params);
-          else if(window.onGraphElementClick)window.onGraphElementClick(params);
+      c._renderer = targetRenderer;
+      if (k === "iam_graph" || k === "scenario_graph") {
+        c.inst.on("click", params => {
+          if (k === "scenario_graph" && window.onScenarioGraphClick) {
+            window.onScenarioGraphClick(params);
+          } else if (window.onGraphElementClick) {
+            window.onGraphElementClick(params);
+          }
         });
       }
-      if(k==="anomaly"){
+      if (k === "anomaly") {
         c.inst.on("datazoom", () => {
           try {
             const opt = c.inst.getOption();
             if (opt && opt.dataZoom && opt.dataZoom.length) {
               const dz = opt.dataZoom[0];
-              const isSubrange = (typeof dz.start === "number" && (dz.start > 0.5 || dz.end < 99.5)) ||
-                                 (dz.startValue !== undefined && dz.endValue !== undefined);
+              const isSubrange =
+                (typeof dz.start === "number" && (dz.start > 0.5 || dz.end < 99.5)) ||
+                (dz.startValue !== undefined && dz.endValue !== undefined);
               if (isSubrange) {
                 window._ANOMALY_ZOOM = {
                   start: dz.start,
@@ -927,67 +1037,82 @@ function mount(D){
                 window._ANOMALY_ZOOM = null;
               }
             }
-          } catch(err) {}
+          } catch (err) {}
           if (window.updateResetZoomButton) window.updateResetZoomButton();
         });
       }
     }
     c.inst.resize();
-    paint(k,D);
-    requestAnimationFrame(()=>{
-      if(c.inst&&c.el.isConnected)c.inst.resize();
+    paint(k, D);
+    requestAnimationFrame(() => {
+      if (c.inst && c.el.isConnected) c.inst.resize();
     });
   });
 }
 
-window.resetAnomalyZoom = function(){
+// Reset anomaly chart zoom back to full 0%-100% range.
+window.resetAnomalyZoom = function () {
   window._ANOMALY_ZOOM = null;
   const c = CH["anomaly"];
-  if(c && c.inst){
+  if (c && c.inst) {
     c.inst.dispatchAction({
       type: "dataZoom",
       start: 0,
       end: 100
     });
   }
-  if(window.updateResetZoomButton) window.updateResetZoomButton();
+  if (window.updateResetZoomButton) window.updateResetZoomButton();
 };
 
-window.updateResetZoomButton = function(){
+window.updateResetZoomButton = function () {
   const btn = document.getElementById("btn-reset-anomaly-zoom");
-  if(btn){
+  if (btn) {
     btn.style.display = window._ANOMALY_ZOOM ? "inline-flex" : "none";
   }
 };
 
-window.graphZoom=function(factor){
-  const c=CH["iam_graph"];if(!c||!c.inst)return;
-  const opt=c.inst.getOption();if(!opt||!opt.series||!opt.series[0])return;
-  const currentZoom=opt.series[0].zoom||1;
-  const newZoom=Math.max(0.3,Math.min(4.0,currentZoom*factor));
-  c.inst.setOption({series:[{zoom:newZoom}]});
+// Interactive zoom and fit helpers for the main IAM capability graph and Lab scenario graph.
+window.graphZoom = function (factor) {
+  const c = CH["iam_graph"];
+  if (!c || !c.inst) return;
+  const opt = c.inst.getOption();
+  if (!opt || !opt.series || !opt.series[0]) return;
+  const currentZoom = opt.series[0].zoom || 1;
+  const newZoom = Math.max(0.3, Math.min(4.0, currentZoom * factor));
+  c.inst.setOption({ series: [{ zoom: newZoom }] });
 };
 
-window.graphFit=function(){
-  const c=CH["iam_graph"];if(!c||!c.inst)return;
-  c.inst.setOption({series:[{zoom:1.0,center:null}]});
+window.graphFit = function () {
+  const c = CH["iam_graph"];
+  if (!c || !c.inst) return;
+  c.inst.setOption({ series: [{ zoom: 1.0, center: null }] });
 };
 
-window.scenarioGraphZoom=function(factor){
-  const c=CH["scenario_graph"];if(!c||!c.inst)return;
-  const opt=c.inst.getOption();if(!opt||!opt.series||!opt.series[0])return;
-  const currentZoom=opt.series[0].zoom||1;
-  const newZoom=Math.max(0.3,Math.min(4.0,currentZoom*factor));
-  c.inst.setOption({series:[{zoom:newZoom}]});
+window.scenarioGraphZoom = function (factor) {
+  const c = CH["scenario_graph"];
+  if (!c || !c.inst) return;
+  const opt = c.inst.getOption();
+  if (!opt || !opt.series || !opt.series[0]) return;
+  const currentZoom = opt.series[0].zoom || 1;
+  const newZoom = Math.max(0.3, Math.min(4.0, currentZoom * factor));
+  c.inst.setOption({ series: [{ zoom: newZoom }] });
 };
 
-window.scenarioGraphFit=function(){
-  const c=CH["scenario_graph"];if(!c||!c.inst)return;
-  c.inst.setOption({series:[{zoom:1.0,center:null}]});
+window.scenarioGraphFit = function () {
+  const c = CH["scenario_graph"];
+  if (!c || !c.inst) return;
+  c.inst.setOption({ series: [{ zoom: 1.0, center: null }] });
 };
 
-function update(D){Object.keys(CH).forEach(k=>paint(k,D))}
-window.addEventListener("resize",()=>Object.values(CH).forEach(c=>c.inst&&c.el.isConnected&&c.inst.resize()));
+// Repaint all currently mounted charts (called on /api/metrics poll or theme change).
+function update(D) {
+  Object.keys(CH).forEach(k => paint(k, D));
+}
 
-return{mount,update,count:()=>Object.keys(CH).length};
+// Keep mounted ECharts responsive when the browser window resizes.
+window.addEventListener("resize", () =>
+  Object.values(CH).forEach(c => c.inst && c.el.isConnected && c.inst.resize())
+);
+
+return { mount, update, count: () => Object.keys(CH).length };
 })();

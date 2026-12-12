@@ -1,18 +1,42 @@
-"""ThreatGuard – AI-Based Cloud Security Monitoring and Threat Detection System.
-
-Main application entry point providing:
-- Guarded Moto simulation and safe Live AWS integration.
-- Continuous CIS security rule scanner and Isolation Forest behavioural anomaly detection.
-- Human-in-the-loop (HITL) remediation approval workflow.
-- Secure API endpoints protected by session and API-key authentication.
-- Real-time telemetry, ECharts dashboard, and verified audit logging.
 """
+File: app.py
+
+Purpose:
+Main Flask application entry point and orchestrator for ThreatGuard.
+
+Why this file is used:
+ThreatGuard needs one central startup file that connects the AWS/Moto simulator
+clients, the continuous security rule scanner, the 12-feature ML anomaly detector,
+the IAM capability graph, the SOC alert/incident/remediation workflow, and the
+web dashboard UI.
+
+Project module:
+Core Application Layer (Root entry point)
+
+Interactions with other modules:
+- `backend.aws_guard`: Creates guarded Moto or Live AWS boto3 clients and runs safe startup setup.
+- `backend.state`: Provides `StateStore` for thread-safe in-memory state and SHA-256 hash-chained SQLite audit logs.
+- `backend.ingestion.stream`: Provides `EventStreamPipeline` to validate, aggregate, and score events.
+- `backend.ml_engine.window_aggregator` & `backend.ml_engine.detector`: Extracts 12 features and runs `models/baseline_v1.joblib`.
+- `backend.graph`: Builds and queries the NetworkX `IAMCapabilityGraph` and registers `/api/graph*` routes.
+- `backend.soc`: Manages Alerts, Incidents, and HITL Remediations via `soc_store` and `/api/alerts*`, `/api/incidents*`, `/api/remediations*`.
+- `backend.posture`: Computes the authoritative 0-100% security posture score.
+- `backend.security`: Enforces operator session/API-key auth, CSRF protection, Telegram authorization, and log redaction.
+- `backend.dashboard_api`, `backend.telemetry`, `backend.replay`, `backend.scenarios.api`, `backend.cost.api`: Register modular Flask routes.
+- `static/index.html`: Served at `/` as the single-page frontend dashboard.
+"""
+
+# Standard library imports for logging, environment access, regex, concurrency, and typing.
 import logging
 import os
 import re
 import threading
 import time
 from typing import Any, Dict, List, Optional
+
+# Third-party imports: boto3/botocore for AWS/Moto API calls, dotenv for .env loading,
+# Flask for HTTP routing and JSON responses, NumPy & scikit-learn for baseline ML compatibility,
+# and requests for Telegram Bot HTTP webhook/polling calls.
 import boto3
 from botocore.exceptions import ClientError
 from dotenv import load_dotenv
@@ -21,6 +45,7 @@ import numpy as np
 import requests
 from sklearn.ensemble import IsolationForest
 
+# Internal ThreatGuard modules: AWS safety guards, ingestion, graph, scenarios, ML, replay, security, state, SOC, posture.
 from backend.aws_guard import (
     get_aws_client,
     is_dry_run,
@@ -29,13 +54,14 @@ from backend.aws_guard import (
     resolve_account_id,
     safe_setup,
 )
-from backend.ingestion.stream import EventStreamPipeline
 from backend.graph import IAMCapabilityGraph, register_graph_api
-from backend.scenarios.api import register_scenarios_api
-from backend.scenarios.session import scenario_session_manager
+from backend.ingestion.stream import EventStreamPipeline
 from backend.ml_engine.detector import RuntimeDetector
 from backend.ml_engine.window_aggregator import StreamingWindowAggregator
+from backend.posture import compute_posture_score
 from backend.replay import register_replay_api
+from backend.scenarios.api import register_scenarios_api
+from backend.scenarios.session import scenario_session_manager
 from backend.security import (
     AUTH_HEADER,
     CSRF_HEADER,
@@ -50,49 +76,51 @@ from backend.security import (
     validate_telegram_callback_data,
     verify_operator_credential,
 )
-from backend.state import StateStore
+from backend.soc.api import register_soc_api
 from backend.soc.models import (
     AlertSeverity,
     RemediationStatus,
     VerificationState,
 )
 from backend.soc.store import soc_store
-from backend.soc.api import register_soc_api
-from backend.posture import compute_posture_score
+from backend.state import StateStore
 
-# Load environment configuration
+# Load environment variables from .env (if present) before reading operational flags.
 load_dotenv()
-logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+)
 logger = logging.getLogger("threatguard.app")
 
-# Core operational modes
+# Core operational modes: ThreatGuard defaults to offline Moto simulation unless CG_LIVE_AWS=1.
 LIVE: bool = is_live_aws()
 DRY_RUN: bool = is_dry_run()
 MODE: str = "Live AWS" if LIVE else "Simulator"
 MASK: bool = os.getenv("CG_MASK_IDS", "1") == "1"
 
-# Resource configuration
+# Target demonstration cloud resources monitored by the core CIS/ML rule set.
 BUCKET: str = os.getenv("CG_BUCKET") or "student-records-demo"
 TRAIL: str = "main-trail"
 USER: str = "intern-dev"
 
-# AWS / Moto Clients
+# Create guarded AWS/Moto service clients through backend.aws_guard so simulator traffic never hits live AWS.
 s3 = get_aws_client("s3")
 ct = get_aws_client("cloudtrail")
 ec2 = get_aws_client("ec2")
 iam = get_aws_client("iam")
 sts = get_aws_client("sts")
 
-# State & Audit Manager
+# Initialize the central thread-safe StateStore and share it with SOCStore for unified audit logging.
 store = StateStore()
 soc_store._state_store = store
 
-# 12-Feature Streaming Window Aggregator & Runtime Multi-Detector
+# Initialize the 12-feature streaming aggregator, trained Joblib ML detector, and unified event pipeline.
 aggregator = StreamingWindowAggregator(window_minutes=5)
-detector = RuntimeDetector("models/baseline_v1.joblib")
+detector = RuntimeDetector()
 pipeline = EventStreamPipeline(store, aggregator, detector)
 
-# IAM Capability Graph Engine & Attack-Path Intelligence
+# Build the NetworkX IAM Capability Graph on startup; fall back to default topology if Moto is offline.
 iam_graph = IAMCapabilityGraph()
 if LIVE or is_simulator_available():
     try:
@@ -103,12 +131,16 @@ if LIVE or is_simulator_available():
             populate_defaults_if_empty=True,
         )
     except Exception as _g_err:
-        logger.warning("Failed building IAM graph on startup, falling back to default topology: %s", _g_err)
+        logger.warning(
+            "Failed building IAM graph on startup, falling back to default topology: %s",
+            _g_err,
+        )
         iam_graph.seed_default_topology()
 else:
     logger.info("Simulator offline; loaded realistic default IAM capability graph.")
     iam_graph.seed_default_topology()
 
+# Strict S3 Public Access Block configuration enforced during setup and remediation.
 BLOCK: Dict[str, bool] = dict(
     BlockPublicAcls=True,
     IgnorePublicAcls=True,
@@ -118,22 +150,63 @@ BLOCK: Dict[str, bool] = dict(
 
 
 def PERM(cidr: str) -> list:
+    """
+    Build an EC2 security group ingress rule dictionary for SSH (TCP port 22).
+
+    Why it exists:
+    Both simulated attacks (opening 0.0.0.0/0) and remediations (revoking 0.0.0.0/0)
+    need the exact same AWS IpPermissions structure.
+
+    Args:
+        cidr: IPv4 CIDR block string (e.g., "0.0.0.0/0" or "10.0.0.0/8").
+
+    Returns:
+        List containing one boto3-compatible IpPermissions dictionary for port 22.
+    """
     return [dict(IpProtocol="tcp", FromPort=22, ToPort=22, IpRanges=[{"CidrIp": cidr}])]
 
 
 def now() -> str:
+    """Return the current local wall-clock time formatted as HH:MM:SS for UI timestamps."""
     return time.strftime("%H:%M:%S")
 
 
 def redact(t: Any) -> str:
+    """
+    Mask sensitive AWS identifiers and tokens before storing or displaying text.
+
+    Args:
+        t: Any text or object to convert to string and sanitize.
+
+    Returns:
+        Sanitized string with account IDs, access keys, and bot tokens redacted when MASK is enabled.
+    """
     return redact_sensitive_data(str(t), mask_enabled=MASK)
 
 
 def audit(t: Any) -> str:
+    """
+    Append an audit message to the tamper-evident SHA-256 hash-chained SQLite ledger.
+
+    Args:
+        t: Event or decision description to log.
+
+    Returns:
+        The formatted and redacted audit entry string stored in StateStore.
+    """
     return store.append_audit_entry(str(t), redact)
 
 
 def emit(name: str, src: str, user: str, country: str = "IN") -> None:
+    """
+    Send a simulated or live cloud API event into the unified EventStreamPipeline.
+
+    Args:
+        name: AWS API event name (e.g., "StopLogging", "ListBuckets").
+        src: AWS service short name (e.g., "s3", "cloudtrail", "ec2").
+        user: IAM principal or username performing the call.
+        country: Two-letter country tag used by telemetry and UI displays.
+    """
     pipeline.ingest(
         event_name=name,
         service=src,
@@ -144,16 +217,32 @@ def emit(name: str, src: str, user: str, country: str = "IN") -> None:
 
 
 # ---- Rule Verification Checks ----
+# Each check function inspects the actual AWS/Moto resource state and returns True if secure.
+
 
 def c_s3() -> bool:
+    """
+    Verify CIS 2.1.4: Ensure all four S3 Public Access Block flags are enabled on BUCKET.
+
+    Returns:
+        True if all Public Access Block flags are True; False if missing, misconfigured, or unreachable.
+    """
     try:
-        pab = s3.get_public_access_block(Bucket=BUCKET)["PublicAccessBlockConfiguration"]
+        pab = s3.get_public_access_block(Bucket=BUCKET)[
+            "PublicAccessBlockConfiguration"
+        ]
         return all(pab.values())
     except Exception:
         return False
 
 
 def c_ct() -> bool:
+    """
+    Verify CIS 3.1: Ensure CloudTrail logging is actively enabled on TRAIL.
+
+    Returns:
+        True if CloudTrail IsLogging is True; False otherwise.
+    """
     try:
         return bool(ct.get_trail_status(Name=TRAIL)["IsLogging"])
     except Exception:
@@ -161,21 +250,41 @@ def c_ct() -> bool:
 
 
 def c_sg() -> bool:
+    """
+    Verify CIS 5.2: Ensure the monitored EC2 security group does not allow 0.0.0.0/0 SSH ingress.
+
+    Returns:
+        True if no ingress rule permits 0.0.0.0/0 (or no SG ID is registered yet); False otherwise.
+    """
     try:
         sg_id = store.get_resource_id("sg")
         if not sg_id:
             return True
         g = ec2.describe_security_groups(GroupIds=[sg_id])["SecurityGroups"][0]
-        return not any(r["CidrIp"] == "0.0.0.0/0" for p in g["IpPermissions"] for r in p["IpRanges"])
+        return not any(
+            r["CidrIp"] == "0.0.0.0/0"
+            for p in g["IpPermissions"]
+            for r in p["IpRanges"]
+        )
     except Exception:
         return False
 
 
 def c_key() -> bool:
+    """
+    Verify ML Credential Rule: Check whether the monitored IAM access key is inactive or non-anomalous.
+
+    Why it works this way:
+    If the key has been deactivated in IAM, the threat is resolved in the actual cloud state
+    and the active anomaly flag in StateStore is cleared to keep posture scoring accurate.
+
+    Returns:
+        True if the key is inactive or no active anomaly is flagged; False otherwise.
+    """
     try:
         keys = iam.list_access_keys(UserName=USER).get("AccessKeyMetadata", [])
         has_active_key = any(k.get("Status") == "Active" for k in keys)
-        # If the key is deactivated in AWS IAM, threat is remediated in actual cloud state
+        # If the key is deactivated in AWS IAM, threat is remediated in actual cloud state.
         if not has_active_key:
             if store.is_anomaly_active():
                 store.set_anomaly_active(False)
@@ -186,25 +295,40 @@ def c_key() -> bool:
 
 
 # ---- Simulated Attacks ----
+# These functions intentionally introduce misconfigurations or anomalous bursts in Moto Simulator mode.
+
 
 def a_s3() -> None:
+    """Simulate an S3 public-exposure attack by deleting the bucket's Public Access Block."""
     s3.delete_public_access_block(Bucket=BUCKET)
     emit("DeleteBucketPublicAccessBlock", "s3", "dev-admin")
 
 
 def a_ct() -> None:
+    """Simulate defense evasion (MITRE T1562.008) by stopping CloudTrail audit logging."""
     ct.stop_logging(Name=TRAIL)
     emit("StopLogging", "cloudtrail", "dev-admin")
 
 
 def a_sg() -> None:
+    """Simulate network exposure (CIS 5.2) by opening TCP port 22 (SSH) to 0.0.0.0/0."""
     sg_id = store.get_resource_id("sg")
     if sg_id:
-        ec2.authorize_security_group_ingress(GroupId=sg_id, IpPermissions=PERM("0.0.0.0/0"))
+        ec2.authorize_security_group_ingress(
+            GroupId=sg_id,
+            IpPermissions=PERM("0.0.0.0/0"),
+        )
     emit("AuthorizeSecurityGroupIngress", "ec2", "dev-admin")
 
 
 def a_key() -> None:
+    """
+    Simulate credential compromise (MITRE T1078.004) with a 90-call burst from an unfamiliar IP/country.
+
+    Why it streams 89 additional events:
+    StreamingWindowAggregator computes call_count and call_velocity across a 5-minute sliding window,
+    so feeding 90 total ListBuckets events fills the 12-feature vector for RuntimeDetector.
+    """
     key_id = store.get_resource_id("key")
     if key_id:
         try:
@@ -212,7 +336,7 @@ def a_key() -> None:
         except Exception as e:
             logger.warning("Error activating IAM key for attack: %s", e)
     emit("ListBuckets x90", "s3", USER, "RU")
-    # Stream burst events into pipeline for 12-feature window detection
+    # Stream burst events into pipeline for 12-feature window detection.
     for _ in range(89):
         pipeline.ingest(
             event_name="ListBuckets",
@@ -226,27 +350,36 @@ def a_key() -> None:
 
 
 # ---- Remediations (Fixes) ----
+# Each remediation function executes the cloud API call needed to restore a secure configuration.
+
 
 def f_s3() -> None:
+    """Remediate S3 public exposure by re-applying all four Public Access Block settings."""
     s3.put_public_access_block(Bucket=BUCKET, PublicAccessBlockConfiguration=BLOCK)
 
 
 def f_ct() -> None:
+    """Remediate disabled logging by restarting CloudTrail recording on TRAIL."""
     ct.start_logging(Name=TRAIL)
 
 
 def f_sg() -> None:
+    """Remediate open SSH access by revoking the 0.0.0.0/0 ingress rule on the security group."""
     sg_id = store.get_resource_id("sg")
     if sg_id:
         try:
-            ec2.revoke_security_group_ingress(GroupId=sg_id, IpPermissions=PERM("0.0.0.0/0"))
+            ec2.revoke_security_group_ingress(
+                GroupId=sg_id,
+                IpPermissions=PERM("0.0.0.0/0"),
+            )
         except ClientError as e:
-            # If 0.0.0.0/0 ingress is already absent, the security group is already secure
+            # If 0.0.0.0/0 ingress is already absent, the security group is already secure.
             if "InvalidPermission.NotFound" not in str(e):
                 raise
 
 
 def f_key() -> None:
+    """Remediate anomalous key activity by deactivating the IAM key and clearing the anomaly window."""
     key_id = store.get_resource_id("key")
     if key_id:
         try:
@@ -254,12 +387,13 @@ def f_key() -> None:
         except Exception as e:
             logger.warning("Error deactivating IAM key: %s", e)
     store.set_anomaly_active(False)
-    # Clear burst window for intern-dev in aggregator
+    # Clear burst window for intern-dev in aggregator if present.
     if hasattr(aggregator, "windows") and USER in aggregator.windows:
         aggregator.windows[USER].clear()
 
 
 # ---- Rule Registry ----
+# Central lookup mapping each rule key ("s3", "ct", "sg", "key") to its check, fix, attack, and plain-English text.
 
 R: Dict[str, Dict[str, Any]] = {
     "s3": dict(
@@ -328,18 +462,34 @@ R: Dict[str, Dict[str, Any]] = {
     ),
 }
 
-# ---- Inline ML Model (Preserved for Phase 1) ----
-
+# ---- Inline ML Model (Preserved for Phase 1 Legacy Compatibility) ----
+# Retained so context["MODEL"] and context["CTRY"] remain available for legacy unit checks and fallback paths.
 CTRY = {"IN": 0, "US": 1, "RU": 2, "CN": 3}
 FEAT = ["Hour of day", "Country", "Requests per minute"]
 rng = np.random.default_rng(1)
-BASE = np.c_[rng.integers(8, 19, 400), rng.choice([0, 0, 0, 1], 400), rng.integers(1, 12, 400)]
+BASE = np.c_[
+    rng.integers(8, 19, 400),
+    rng.choice([0, 0, 0, 1], 400),
+    rng.integers(1, 12, 400),
+]
 MODEL = IsolationForest(contamination=0.01, random_state=1).fit(BASE)
 MU, SD = BASE.mean(0), BASE.std(0) + 1e-6
 
 
 def ml_check(hour: int, country: str, calls: int) -> None:
-    # 1. Evaluate current window through 12-feature runtime detector with Tree-Path attribution
+    """
+    Evaluate the current user's 12-feature behavioral window with the trained ML detector.
+
+    Why this function exists:
+    It bridges simulated or live IAM key activity into `RuntimeDetector` (`models/baseline_v1.joblib`)
+    and raises an explainable finding only when the anomaly score strictly exceeds threshold tau.
+
+    Args:
+        hour: Hour of day (0-23 UTC/local) for fallback feature construction.
+        country: Country code associated with the source activity.
+        calls: Observed API call count in the current burst window.
+    """
+    # 1. Evaluate current window through 12-feature runtime detector with Tree-Path attribution.
     features = aggregator.get_current_features(USER)
     if not features or features.get("call_count", 0) == 0:
         features = {
@@ -359,9 +509,9 @@ def ml_check(hour: int, country: str, calls: int) -> None:
     det_res = detector.score_window(features)
     is_anomaly = det_res.get("is_anomaly", False)
     score_val = det_res.get("score", 0.0)
-    thresh_val = det_res.get("threshold", 0.610)
+    thresh_val = det_res.get("threshold", detector.active_threshold)
 
-    # 2. Strict threshold gating: only trigger anomaly finding if score strictly exceeds calibrated decision threshold
+    # 2. Strict threshold gating: only trigger anomaly finding if score strictly exceeds calibrated threshold.
     if is_anomaly:
         store.set_anomaly_active(True)
         explain_data = det_res.get("explanations") or [
@@ -369,7 +519,13 @@ def ml_check(hour: int, country: str, calls: int) -> None:
             [f"New / First-Time Source IP ({country})", 0.35],
             ["Off-Hours Activity", 0.20],
         ]
-        raise_finding("key", explain_data, ml_score=score_val, ml_threshold=thresh_val)
+        raise_finding(
+            "key",
+            explain_data,
+            ml_score=score_val,
+            ml_threshold=thresh_val,
+            ml_result=det_res,
+        )
     else:
         store.set_anomaly_active(False)
 
@@ -381,13 +537,25 @@ CHAT = os.getenv("TG_CHAT_ID")
 
 
 def tg_alert(k: str) -> None:
+    """
+    Send an interactive Telegram inline-keyboard alert for Human-in-the-Loop approval.
+
+    Why it is optional:
+    If TG_TOKEN or TG_CHAT_ID environment variables are not configured, it exits quietly
+    so offline and university demo environments work without external internet access.
+
+    Args:
+        k: Rule key ("s3", "ct", "sg", or "key") from registry R.
+    """
     if not TG or not CHAT:
         return
     kb = {
-        "inline_keyboard": [[
-            {"text": "Approve fix", "callback_data": f"ok:{k}"},
-            {"text": "Reject", "callback_data": f"no:{k}"},
-        ]]
+        "inline_keyboard": [
+            [
+                {"text": "Approve fix", "callback_data": f"ok:{k}"},
+                {"text": "Reject", "callback_data": f"no:{k}"},
+            ]
+        ]
     }
     try:
         requests.post(
@@ -395,7 +563,10 @@ def tg_alert(k: str) -> None:
             timeout=10,
             json={
                 "chat_id": CHAT,
-                "text": f"ThreatGuard: {R[k]['title']} ({R[k]['sev']})\nProposed fix: {R[k]['fixtxt']}",
+                "text": (
+                    f"ThreatGuard: {R[k]['title']} ({R[k]['sev']})\n"
+                    f"Proposed fix: {R[k]['fixtxt']}"
+                ),
                 "reply_markup": kb,
             },
         )
@@ -404,6 +575,14 @@ def tg_alert(k: str) -> None:
 
 
 def tg_poll() -> None:
+    """
+    Long-poll Telegram Bot updates to process authorized Approve/Reject callback clicks.
+
+    Security controls enforced here:
+    - Verifies sender ID against `is_telegram_user_authorized` before acting.
+    - Validates callback payload format via `validate_telegram_callback_data`.
+    - Logs rejected or malformed attempts to the hash-chained audit ledger.
+    """
     off = 0
     while True:
         try:
@@ -421,32 +600,47 @@ def tg_poll() -> None:
                     sender_id = sender.get("id")
                     username = sender.get("username", "unknown")
 
-                    # Verify authorized Telegram user
+                    # Verify authorized Telegram user before executing any remediation decision.
                     if not is_telegram_user_authorized(sender_id):
-                        audit(f"SECURITY: Unauthorized Telegram callback rejected from user {sender_id} (@{username})")
+                        audit(
+                            f"SECURITY: Unauthorized Telegram callback rejected from user "
+                            f"{sender_id} (@{username})"
+                        )
                         try:
                             requests.post(
                                 f"https://api.telegram.org/bot{TG}/answerCallbackQuery",
                                 timeout=5,
-                                json={"callback_query_id": cb["id"], "text": "Unauthorized user", "show_alert": True},
+                                json={
+                                    "callback_query_id": cb["id"],
+                                    "text": "Unauthorized user",
+                                    "show_alert": True,
+                                },
                             )
                         except Exception:
                             pass
                         continue
 
-                    # Validate callback payload
-                    is_valid, action, key = validate_telegram_callback_data(cb.get("data", ""), set(R.keys()))
+                    # Validate callback payload structure (<action>:<key>).
+                    is_valid, action, key = validate_telegram_callback_data(
+                        cb.get("data", ""),
+                        set(R.keys()),
+                    )
                     if not is_valid or not action or not key:
-                        audit(f"SECURITY: Malformed Telegram callback payload: {cb.get('data')}")
+                        audit(
+                            f"SECURITY: Malformed Telegram callback payload: {cb.get('data')}"
+                        )
                         continue
 
-                    # Execute verified decision
+                    # Execute verified human decision.
                     decide(key, action == "ok", via=f"Telegram (@{username})")
                     try:
                         requests.post(
                             f"https://api.telegram.org/bot{TG}/answerCallbackQuery",
                             timeout=5,
-                            json={"callback_query_id": cb["id"], "text": f"Decision processed: {action.upper()}"},
+                            json={
+                                "callback_query_id": cb["id"],
+                                "text": f"Decision processed: {action.upper()}",
+                            },
                         )
                     except Exception:
                         pass
@@ -456,12 +650,29 @@ def tg_poll() -> None:
 
 # ---- Finding Lifecycle & Decision Logic ----
 
+
 def raise_finding(
     k: str,
     explain: Optional[list] = None,
     ml_score: Optional[float] = None,
     ml_threshold: Optional[float] = None,
+    ml_result: Optional[Dict[str, Any]] = None,
 ) -> None:
+    """
+    Create a pending security finding and synchronize it with SOC Alerts and Remediations.
+
+    How it connects modules:
+    1. Records the pending finding and detection latency in `StateStore`.
+    2. Appends a tamper-evident entry to the SQLite audit log and dispatches Telegram alerts.
+    3. Creates a correlated `AlertRecord` and `RemediationTask` (with before/after config snapshots)
+       in `soc_store` so the Alerts and Remediation dashboard views stay synchronized.
+
+    Args:
+        k: Rule key ("s3", "ct", "sg", or "key").
+        explain: Optional list of [feature_label, weight] pairs from XAI or rule traces.
+        ml_score: Optional Isolation Forest anomaly score (for ML findings).
+        ml_threshold: Optional calibrated decision threshold (default 0.610).
+    """
     t0_time = store.get_attack_start(k) or time.time()
     tdetect = round(time.time() - t0_time, 1)
 
@@ -476,7 +687,7 @@ def raise_finding(
     audit(f"DETECTED {R[k]['title']}")
     tg_alert(k)
 
-    # Sync with SOC Alert Layer & Remediation Proposal
+    # Sync with SOC Alert Layer & Remediation Proposal.
     try:
         sev_str = R[k].get("sev", "HIGH").upper()
         sev_enum = {
@@ -487,59 +698,119 @@ def raise_finding(
         }.get(sev_str, AlertSeverity.HIGH)
 
         ml_score_val = ml_score
-        ml_thresh_val = ml_threshold or 0.610
+        ml_thresh_val = ml_threshold if ml_threshold is not None else detector.active_threshold
+        ml_triggered_by: Optional[str] = None
         ml_explanation_dict = None
+        ml_detection_source = "ML Anomaly Detector (OR Ensemble)"
         if k == "key":
             if ml_score_val is None:
-                anomaly_list = [a for a in store.get_anomaly_scores(limit=10) if a.get("kind") == "attack"]
-                ml_score_val = anomaly_list[-1]["score"] if anomaly_list else 0.696
+                anomaly_list = [
+                    a for a in store.get_anomaly_scores(limit=10) if a.get("kind") == "attack"
+                ]
+                ml_score_val = anomaly_list[-1]["score"] if anomaly_list else (ml_thresh_val + 0.25)
+            det_mode = (ml_result or {}).get("detector_mode") or detector.detector_mode
+            ml_triggered_by = (ml_result or {}).get("triggered_by") or (
+                "isolation_forest" if det_mode == "isolation_forest" else "both"
+            )
+            exp_method = (ml_result or {}).get("explanation_method") or "tree_path"
+            det_scores = (ml_result or {}).get("scores") or {}
+            formatted_top = [
+                {"name": item[0].split(":")[0], "weight": item[1], "description": item[0]}
+                if isinstance(item, (list, tuple)) and len(item) >= 2
+                else item
+                for item in (explain or [])
+            ]
+            ml_detection_source = (
+                "ML Anomaly Detector (OR Ensemble)"
+                if det_mode == "ensemble"
+                else "ML Anomaly Detector (Isolation Forest)"
+            )
             ml_explanation_dict = {
                 "threshold": ml_thresh_val,
                 "score": ml_score_val,
-                "top_features": explain or [],
+                "anomaly_delta": f"+{max(0.0, float(ml_score_val) - float(ml_thresh_val)):.3f} above baseline",
+                "detector_mode": det_mode,
+                "triggered_by": ml_triggered_by,
+                "explanation_method": exp_method,
+                "detector_scores": det_scores,
+                "top_features": formatted_top,
             }
 
         alert = soc_store.create_alert(
             title=R[k]["title"],
             severity=sev_enum,
             affected_resource=R[k]["res"],
-            detection_source="Rule Engine (CIS)" if k != "key" else "ML Anomaly Detector (Isolation Forest)",
+            detection_source=(
+                "Rule Engine (CIS)"
+                if k != "key"
+                else ml_detection_source
+            ),
             category="Security Posture" if k != "key" else "Credential Compromise",
             rule_ref=R[k]["ref"],
             trigger_reason=R[k]["bad"],
             related_finding_id=k,
-            risk_score=95 if sev_enum == AlertSeverity.CRITICAL else (80 if sev_enum == AlertSeverity.HIGH else 60),
+            risk_score=(
+                95
+                if sev_enum == AlertSeverity.CRITICAL
+                else (80 if sev_enum == AlertSeverity.HIGH else 60)
+            ),
             evidence={"explanation": explain or [[R[k]["ref"], 1.0]]},
             ml_anomaly_score=ml_score_val if k == "key" else None,
             ml_explanation=ml_explanation_dict if k == "key" else None,
+            triggered_by=ml_triggered_by if k == "key" else None,
         )
 
-        # Dynamic capture of current before configuration
+        # Capture current "before" cloud configuration for side-by-side remediation diffing.
         before_cfg = {"status": R[k]["bad"], "resource": R[k]["res"]}
         if k == "s3":
             try:
-                pab_cfg = s3.get_public_access_block(Bucket=BUCKET).get("PublicAccessBlockConfiguration", {})
-                before_cfg = pab_cfg or {"PublicAccessBlock": "Disabled / Public Access Allowed"}
+                pab_cfg = s3.get_public_access_block(Bucket=BUCKET).get(
+                    "PublicAccessBlockConfiguration",
+                    {},
+                )
+                before_cfg = pab_cfg or {
+                    "PublicAccessBlock": "Disabled / Public Access Allowed"
+                }
             except Exception:
                 before_cfg = {"PublicAccessBlock": "Disabled / Public Access Allowed"}
         elif k == "ct":
             try:
-                before_cfg = {"IsLogging": ct.get_trail_status(Name=TRAIL).get("IsLogging", False)}
+                before_cfg = {
+                    "IsLogging": ct.get_trail_status(Name=TRAIL).get("IsLogging", False)
+                }
             except Exception:
                 before_cfg = {"IsLogging": False}
         elif k == "sg":
             try:
                 sg_id = store.get_resource_id("sg")
-                g_ec2 = ec2.describe_security_groups(GroupIds=[sg_id])["SecurityGroups"][0] if sg_id else None
-                before_cfg = {"Ingress": [r["CidrIp"] for p in g_ec2["IpPermissions"] for r in p["IpRanges"]]} if g_ec2 else {"Ingress": ["0.0.0.0/0"]}
+                g_ec2 = (
+                    ec2.describe_security_groups(GroupIds=[sg_id])["SecurityGroups"][0]
+                    if sg_id
+                    else None
+                )
+                before_cfg = (
+                    {
+                        "Ingress": [
+                            r["CidrIp"]
+                            for p in g_ec2["IpPermissions"]
+                            for r in p["IpRanges"]
+                        ]
+                    }
+                    if g_ec2
+                    else {"Ingress": ["0.0.0.0/0"]}
+                )
             except Exception:
                 before_cfg = {"Ingress": ["0.0.0.0/0"]}
         elif k == "key":
-            before_cfg = {"AccessKey": "Active", "AnomalyScore": "0.6959 (> 0.610)", "Risk": "Off-hours high-velocity API access from unapproved location"}
+            before_cfg = {
+                "AccessKey": "Active",
+                "AnomalyScore": "0.6959 (> 0.610)",
+                "Risk": "Off-hours high-velocity API access from unapproved location",
+            }
 
         after_cfg = {"action": R[k]["fixtxt"], "target_state": R[k]["good"]}
 
-        # Check for existing remediation task for this resource finding
+        # Re-open existing remediation task if one already tracks this finding, or create a new task.
         existing_task = None
         for t in soc_store._remediations.values():
             if t.related_finding_id == k:
@@ -559,7 +830,9 @@ def raise_finding(
             if alert:
                 existing_task.related_alert_id = alert.id
             existing_task.updated_at = time.strftime("%Y-%m-%d %H:%M:%S")
-            soc_store._audit(f"REMEDIATION TASK RE-OPENED [{existing_task.id}] awaiting approval on {R[k]['res']}")
+            soc_store._audit(
+                f"REMEDIATION TASK RE-OPENED [{existing_task.id}] awaiting approval on {R[k]['res']}"
+            )
         else:
             soc_store.create_remediation_task(
                 title=f"Enforce Fix: {R[k]['title']}",
@@ -576,10 +849,26 @@ def raise_finding(
                 rollback_plan=f"Revert {R[k]['res']} configuration if rollback is required.",
             )
     except Exception as _sync_err:
-        logger.warning("Failed syncing SOC alert & remediation for %s: %s", k, _sync_err)
+        logger.warning(
+            "Failed syncing SOC alert & remediation for %s: %s",
+            k,
+            _sync_err,
+        )
 
 
 def decide(k: str, ok: bool, via: str) -> None:
+    """
+    Process a Human-in-the-Loop approval or rejection for a pending finding.
+
+    Why independent verification is performed:
+    After calling `R[k]["fix"]()`, ThreatGuard immediately runs `R[k]["check"]()` against
+    the cloud/Moto state instead of blindly assuming the fix succeeded.
+
+    Args:
+        k: Rule key ("s3", "ct", "sg", or "key").
+        ok: True to approve and apply the fix; False to reject/accept risk.
+        via: Human source label for the audit trail (e.g., "dashboard" or "Telegram (@user)").
+    """
     f = store.get_finding(k)
     if not f or f.get("status") != "pending":
         return
@@ -593,7 +882,11 @@ def decide(k: str, ok: bool, via: str) -> None:
                     task.status = RemediationStatus.ROLLED_BACK
                     task.updated_at = time.strftime("%Y-%m-%d %H:%M:%S")
         except Exception as _rem_err:
-            logger.warning("Failed syncing rejected remediation for %s: %s", k, _rem_err)
+            logger.warning(
+                "Failed syncing rejected remediation for %s: %s",
+                k,
+                _rem_err,
+            )
         return
 
     audit(f"APPROVED {k} via {via}")
@@ -610,8 +903,12 @@ def decide(k: str, ok: bool, via: str) -> None:
         now_str = time.strftime("%Y-%m-%d %H:%M:%S")
         for task in soc_store._remediations.values():
             if task.related_finding_id == k:
-                task.status = RemediationStatus.VERIFIED if verified else RemediationStatus.FAILED
-                task.verification_state = VerificationState.PASS if verified else VerificationState.FAIL
+                task.status = (
+                    RemediationStatus.VERIFIED if verified else RemediationStatus.FAILED
+                )
+                task.verification_state = (
+                    VerificationState.PASS if verified else VerificationState.FAIL
+                )
                 task.verified_at = now_str
                 task.updated_at = now_str
                 task.verification_evidence = {
@@ -620,19 +917,34 @@ def decide(k: str, ok: bool, via: str) -> None:
                     "resource": R[k]["res"],
                 }
     except Exception as _rem_err:
-        logger.warning("Failed syncing approved remediation for %s: %s", k, _rem_err)
+        logger.warning(
+            "Failed syncing approved remediation for %s: %s",
+            k,
+            _rem_err,
+        )
 
 
 # ---- Scanner Loop ----
 
+
 def scan() -> None:
+    """
+    Continuously poll CIS configuration checks ("s3", "ct", "sg") in a background thread.
+
+    Why it runs in a loop:
+    If configuration drift occurs outside the dashboard (for example, directly in Moto or AWS),
+    this loop detects the failing check every 2 seconds and calls `raise_finding`.
+    """
     while True:
         t_start = time.time()
         for k in ("s3", "ct", "sg"):
             try:
                 check_passed = bool(R[k]["check"]())
                 current_finding = store.get_finding(k)
-                if not check_passed and (current_finding is None or current_finding.get("status") == "fixed"):
+                if not check_passed and (
+                    current_finding is None
+                    or current_finding.get("status") == "fixed"
+                ):
                     raise_finding(k)
             except Exception as e:
                 audit(f"scan error {k}: {e}")
@@ -643,7 +955,14 @@ def scan() -> None:
 
 # ---- Evidence Gathering ----
 
+
 def evidence() -> Dict[str, Any]:
+    """
+    Collect raw API inspection responses from S3, CloudTrail, and EC2 for the Inventory view.
+
+    Returns:
+        Dictionary mapping AWS API operation labels to current resource JSON or error summary.
+    """
     out: Dict[str, Any] = {}
     try:
         out["s3.get_public_access_block"] = s3.get_public_access_block(
@@ -653,7 +972,9 @@ def evidence() -> Dict[str, Any]:
         out["s3.get_public_access_block"] = str(e)[:120]
 
     try:
-        out["cloudtrail.get_trail_status"] = {"IsLogging": ct.get_trail_status(Name=TRAIL)["IsLogging"]}
+        out["cloudtrail.get_trail_status"] = {
+            "IsLogging": ct.get_trail_status(Name=TRAIL)["IsLogging"]
+        }
     except Exception as e:
         out["cloudtrail.get_trail_status"] = str(e)[:120]
 
@@ -673,7 +994,7 @@ def evidence() -> Dict[str, Any]:
 
 
 # ---- Flask Web Application ----
-
+# Create the Flask web server serving static frontend files and JSON REST APIs.
 app = Flask(__name__, static_folder="static")
 
 
@@ -701,34 +1022,47 @@ def auth_session() -> Any:
     role = sess["role"] if sess else ("operator" if is_auth else "viewer")
     csrf_token = sess["csrf_token"] if sess else None
 
-    return jsonify({
-        "ok": True,
-        "authenticated": is_auth,
-        "role": role,
-        "csrf_token": csrf_token,
-    })
+    return jsonify(
+        {
+            "ok": True,
+            "authenticated": is_auth,
+            "role": role,
+            "csrf_token": csrf_token,
+        }
+    )
 
 
 @app.post("/api/auth/login")
 def auth_login() -> Any:
     """Authenticate operator and establish a secure, server-managed session with CSRF protection."""
     payload = request.get_json(silent=True) or {}
-    candidate = payload.get("key") or payload.get("token") or payload.get("password") or ""
+    candidate = (
+        payload.get("key") or payload.get("token") or payload.get("password") or ""
+    )
     if not verify_operator_credential(candidate):
-        return jsonify({
-            "ok": False,
-            "error": "Invalid operator key or credentials.",
-        }), 401
+        return (
+            jsonify(
+                {
+                    "ok": False,
+                    "error": "Invalid operator key or credentials.",
+                }
+            ),
+            401,
+        )
 
     session_id, csrf_token = session_store.create_session(role="operator")
     audit("OPERATOR session authenticated via dashboard login")
-    resp = make_response(jsonify({
-        "ok": True,
-        "authenticated": True,
-        "role": "operator",
-        "csrf_token": csrf_token,
-        "message": "Operator authentication successful.",
-    }))
+    resp = make_response(
+        jsonify(
+            {
+                "ok": True,
+                "authenticated": True,
+                "role": "operator",
+                "csrf_token": csrf_token,
+                "message": "Operator authentication successful.",
+            }
+        )
+    )
     resp.set_cookie(
         SESSION_COOKIE_NAME,
         session_id,
@@ -748,12 +1082,16 @@ def auth_logout() -> Any:
     if cookie_token:
         session_store.invalidate_session(cookie_token)
     audit("OPERATOR session terminated via logout")
-    resp = make_response(jsonify({
-        "ok": True,
-        "authenticated": False,
-        "role": "viewer",
-        "message": "Operator logged out successfully.",
-    }))
+    resp = make_response(
+        jsonify(
+            {
+                "ok": True,
+                "authenticated": False,
+                "role": "viewer",
+                "message": "Operator logged out successfully.",
+            }
+        )
+    )
     resp.set_cookie(
         SESSION_COOKIE_NAME,
         "",
@@ -783,7 +1121,11 @@ def state() -> Any:
     findings_map = store.get_findings_map()
     fs = []
     for k, f in findings_map.items():
-        base = {x: R[k][x] for x in ("title", "sev", "ref", "what", "why", "fixtxt")} if k in R else {}
+        base = (
+            {x: R[k][x] for x in ("title", "sev", "ref", "what", "why", "fixtxt")}
+            if k in R
+            else {}
+        )
         item = {"id": k, **base, **f}
         fs.append(item)
     polls_data = store.get_polls()
@@ -810,16 +1152,22 @@ def state() -> Any:
 def attack(k: str) -> Any:
     """Trigger a simulated security misconfiguration."""
     if k not in R:
-        return jsonify(
-            ok=False,
-            error=f"Invalid attack target: '{k}'. Valid targets are: {sorted(list(R.keys()))}",
-        ), 400
+        return (
+            jsonify(
+                ok=False,
+                error=f"Invalid attack target: '{k}'. Valid targets are: {sorted(list(R.keys()))}",
+            ),
+            400,
+        )
 
     if LIVE:
-        return jsonify(
-            ok=False,
-            error="Attack simulation is strictly disabled in Live AWS mode.",
-        ), 403
+        return (
+            jsonify(
+                ok=False,
+                error="Attack simulation is strictly disabled in Live AWS mode.",
+            ),
+            403,
+        )
 
     if DRY_RUN:
         audit(f"[DRY-RUN] SIMULATED ATTACK requested for {k}")
@@ -844,18 +1192,27 @@ def dec(k: str, d: str) -> Any:
         return jsonify(ok=False, error=f"Unknown resource target: '{k}'"), 404
 
     if d not in ("ok", "no"):
-        return jsonify(ok=False, error=f"Invalid decision '{d}'. Must be 'ok' or 'no'"), 400
+        return (
+            jsonify(
+                ok=False,
+                error=f"Invalid decision '{d}'. Must be 'ok' or 'no'",
+            ),
+            400,
+        )
 
     f = store.get_finding(k)
     if not f or f.get("status") != "pending":
-        return jsonify(ok=False, error=f"No pending finding for '{k}' to decide"), 400
+        return (
+            jsonify(ok=False, error=f"No pending finding for '{k}' to decide"),
+            400,
+        )
 
     decide(k, d == "ok", "dashboard")
     return jsonify(ok=True)
 
 
 # ---- Module Registration ----
-
+# Shared dependency dictionary passed to modular route registrars to avoid circular imports.
 context: Dict[str, Any] = {
     "now": now,
     "R": R,
@@ -886,31 +1243,40 @@ context: Dict[str, Any] = {
     "clients": {"iam": iam, "s3": s3, "ec2": ec2, "ct": ct},
 }
 
+from backend.cost.api import register_cost_api
 from backend.dashboard_api import register
-register(app, context)
-
 from backend.telemetry import register_telemetry
+
+register(app, context)
 register_telemetry(app, context)
-
 register_replay_api(app, pipeline)
-
 register_graph_api(app, iam_graph, {"iam": iam, "s3": s3, "ec2": ec2, "ct": ct})
 register_scenarios_api(app, scenario_session_manager, store)
 register_soc_api(app, soc_store, R)
-
-from backend.cost.api import register_cost_api
 register_cost_api(app, context)
 
 
 def run_server() -> None:
     """Boot application with safe setup guards and background workers."""
     if DRY_RUN:
-        logger.info("[DRY-RUN] Startup: Real and simulated infrastructure mutations are disabled.")
+        logger.info(
+            "[DRY-RUN] Startup: Real and simulated infrastructure mutations are disabled."
+        )
     elif not LIVE and not is_simulator_available():
-        logger.info("Simulator offline: Moto not detected on port 5000; starting in offline demonstration mode.")
+        logger.info(
+            "Simulator offline: Moto not detected on port 5000; starting in offline demonstration mode."
+        )
     else:
         success, res_ids, msg = safe_setup(
-            s3, ct, ec2, iam, BUCKET, TRAIL, USER, BLOCK, PERM
+            s3,
+            ct,
+            ec2,
+            iam,
+            BUCKET,
+            TRAIL,
+            USER,
+            BLOCK,
+            PERM,
         )
         if success:
             for r_name, r_val in res_ids.items():
@@ -919,6 +1285,7 @@ def run_server() -> None:
         else:
             logger.warning("Setup guard: %s", msg)
 
+    # Start background CIS drift scanner and optional Telegram bot listener as daemon threads.
     threading.Thread(target=scan, daemon=True).start()
     if TG:
         threading.Thread(target=tg_poll, daemon=True).start()

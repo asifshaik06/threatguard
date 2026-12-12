@@ -1,12 +1,28 @@
-"""Telemetry and Metrics module for ThreatGuard.
-
-Provides:
-- Background posture polling loop (score over time).
-- Baseline simulated traffic generation (Simulator mode).
-- Real-time event logging and minute-bucket aggregation.
-- Composite risk scoring (CSPM severity, ML anomaly score, asset sensitivity).
-- MITRE ATT&CK technique mapping.
 """
+File: backend/telemetry.py
+
+Purpose:
+Collects real-time security telemetry, runs background posture & baseline simulation
+loops, and serves metrics, event stream, and finding-detail endpoints.
+
+Why this file is used:
+Dashboards need time-series charts (posture score over time, anomaly scores vs threshold,
+1-minute event buckets), searchable raw events, and composite risk breakdowns for each
+finding (combining CSPM severity, ML score, asset sensitivity, and IAM blast radius).
+
+Project module:
+Backend Telemetry & Risk Scoring Layer (`backend`)
+
+Interactions with other modules:
+- `app.py`: Calls `register_telemetry(app, context)` to start background workers and mount routes.
+- `backend/state.py`: Reads and writes posture samples, anomaly scores, and telemetry events.
+- `backend/posture.py`: Computes authoritative 0-100% posture score in `posture_loop()`.
+- `backend/ml_engine/detector.py`: Scores simulated baseline traffic against `models/baseline_v1.joblib`.
+- `backend/graph/blast_radius.py`: Computes IAM blast radius for `/api/finding/<k>`.
+- `backend/soc/store.py`: Reads remediation rollback counts for `/api/metrics`.
+"""
+
+# Standard library imports for queues, logging, OS flags, random baseline traffic, regex, threads, and timing.
 from collections import deque
 import logging
 import os
@@ -15,23 +31,30 @@ import re
 import threading
 import time
 from typing import Any, Dict, List, Optional
-import numpy as np
-from flask import Flask, jsonify, request
 
+# Third-party imports: Flask for HTTP routing and NumPy for legacy fallback scoring.
+from flask import Flask, jsonify, request
+import numpy as np
+
+# Internal ThreatGuard modules for posture scoring, SOC remediation stats, and central StateStore.
 from backend.posture import compute_posture_score
 from backend.soc.store import soc_store
 from backend.state import StateStore
 
 logger = logging.getLogger("threatguard.telemetry")
 
-# Reference data (MITRE ATT&CK mapping and project risk weights)
+# Reference mapping from MITRE ATT&CK technique IDs to human-readable technique names and tactics.
 MITRE = {
     "T1530": ("Data from Cloud Storage", "Collection"),
     "T1562.008": ("Impair Defenses: Disable or Modify Cloud Logs", "Defense Evasion"),
     "T1133": ("External Remote Services", "Initial Access, Persistence"),
-    "T1078.004": ("Valid Accounts: Cloud Accounts", "Initial Access, Persistence, Privilege Escalation, Defense Evasion"),
+    "T1078.004": (
+        "Valid Accounts: Cloud Accounts",
+        "Initial Access, Persistence, Privilege Escalation, Defense Evasion",
+    ),
 }
 
+# Asset criticality descriptions and normalized sensitivity weights (0.0 - 1.0).
 ASSET = {
     "s3": ("Holds student records", 1.0),
     "ct": ("Account-wide audit log", 0.9),
@@ -39,8 +62,11 @@ ASSET = {
     "key": ("Employee credential", 0.7),
 }
 
+# Normalized CSPM severity weights and composite risk weights (sum = 1.00 before optional graph factor).
 SEVW = {"Critical": 1.0, "High": 0.75, "Medium": 0.5, "Low": 0.25}
-W = dict(cspm=0.35, ml=0.35, asset=0.30)  # Project weights
+W = dict(cspm=0.35, ml=0.35, asset=0.30)
+
+# Mapping from rule key to the canonical attack event name stored in telemetry logs.
 EVMAP = {
     "s3": "DeleteBucketPublicAccessBlock",
     "ct": "StopLogging",
@@ -50,7 +76,18 @@ EVMAP = {
 
 
 def register_telemetry(app: Flask, g: Dict[str, Any]) -> None:
-    """Register telemetry collectors, background loops, and metrics endpoints."""
+    """
+    Start background posture/baseline loops and register telemetry REST API endpoints.
+
+    Endpoints registered:
+    - `GET /api/metrics`: Posture history, ML anomaly timeline, minute buckets, remediation KPIs.
+    - `GET /api/events`: Searchable and filterable telemetry event table.
+    - `GET /api/finding/<k>`: Deep-dive finding details with MITRE mapping, composite risk, and blast radius.
+
+    Args:
+        app: Active Flask application instance.
+        g: Shared dependency dictionary created in `app.py`.
+    """
     store: StateStore = g.get("state_store") or StateStore()
     g["state_store"] = store
 
@@ -60,15 +97,29 @@ def register_telemetry(app: Flask, g: Dict[str, Any]) -> None:
     MODEL = g["MODEL"]
     CTRY = g["CTRY"]
 
+    # Determine calibrated decision threshold matching the active RuntimeDetector mode.
     detector = g.get("detector")
-    if detector and getattr(detector, "thresholds", None):
+    if detector and hasattr(detector, "active_threshold"):
+        THR = float(detector.active_threshold)
+    elif detector and getattr(detector, "thresholds", None):
         THR = float(detector.thresholds.get("isolation_forest", 0.610))
     else:
         THR = float(-MODEL.offset_) if hasattr(MODEL, "offset_") else 0.610
 
     def calc_score(hour: int, country: str, calls: int) -> float:
+        """
+        Compute an Isolation Forest anomaly score for baseline or attack telemetry traffic.
+
+        Args:
+            hour: Hour of day (0-23).
+            country: Source country code (e.g., "IN" for normal, "RU" for attack).
+            calls: Number of API calls in the simulated window.
+
+        Returns:
+            Floating-point anomaly score (higher values indicate greater anomaly).
+        """
         if detector:
-            # Score synthetic traffic through 12-feature detector
+            # Build a 12-feature dictionary matching the RuntimeDetector schema.
             is_attack = (country != "IN") or not (8 <= hour <= 18) or (calls > 20)
             feat = {
                 "call_count": float(calls),
@@ -90,7 +141,7 @@ def register_telemetry(app: Flask, g: Dict[str, Any]) -> None:
         x = np.array([[hour, country_code, calls]])
         return float(-MODEL.score_samples(x)[0])
 
-    # Intercept emit to record in telemetry event log
+    # Intercept emit() so attack events also appear in the telemetry event viewer log.
     orig_emit = g.get("emit")
 
     def telemetry_emit(name: str, src: str, user: str, country: str = "IN") -> None:
@@ -100,7 +151,7 @@ def register_telemetry(app: Flask, g: Dict[str, Any]) -> None:
 
     g["emit"] = telemetry_emit
 
-    # Intercept ml_check to record anomaly scores
+    # Intercept ml_check() so scored attack observations are appended to the anomaly timeline.
     orig_ml = g.get("ml_check")
 
     def telemetry_ml_check(hour: int, country: str, calls: int) -> None:
@@ -111,10 +162,10 @@ def register_telemetry(app: Flask, g: Dict[str, Any]) -> None:
 
     g["ml_check"] = telemetry_ml_check
 
-    # Background Posture Loop
+    # Background Posture Loop: tracks security posture score changes over time for ECharts.
     def posture_loop() -> None:
         s_store = g.get("soc_store") or soc_store
-        # Record initial authoritative posture measurement
+        # Record an immediate initial sample so the Overview posture chart renders right away.
         if not store.get_posture_samples():
             current_init_score = compute_posture_score(R, store, s_store)
             pending_count = sum(
@@ -133,7 +184,7 @@ def register_telemetry(app: Flask, g: Dict[str, Any]) -> None:
                     1 for f in store.get_all_findings() if f.get("status") == "pending"
                 )
                 now_t = time.time()
-                # Record sample immediately when score or pending findings change, or every 20 seconds
+                # Record immediately on score/pending change, or every 20 seconds as a heartbeat.
                 if (
                     posture_score != last_score
                     or pending_count != last_pending
@@ -149,8 +200,9 @@ def register_telemetry(app: Flask, g: Dict[str, Any]) -> None:
 
     threading.Thread(target=posture_loop, daemon=True).start()
 
-    # Background Baseline Traffic Simulation Loop (Simulator mode only)
+    # Background Baseline Traffic Simulation Loop (runs only in Simulator mode when CG_BASELINE=1).
     if not LIVE and os.getenv("CG_BASELINE", "1") == "1":
+
         def baseline_loop() -> None:
             rng = random.Random(7)
             ops = [
@@ -169,7 +221,14 @@ def register_telemetry(app: Flask, g: Dict[str, Any]) -> None:
                     calls = rng.randint(1, 5)
                     s = calc_score(hr, "IN", calls)
                     user_name = f"user-{rng.randint(1, 8):03d}"
-                    store.log_telemetry_event(op, svc, user_name, "IN", "baseline", MODE)
+                    store.log_telemetry_event(
+                        op,
+                        svc,
+                        user_name,
+                        "IN",
+                        "baseline",
+                        MODE,
+                    )
                     store.add_anomaly_score(s, "baseline")
                 except Exception as exc:
                     logger.warning("Baseline loop error: %s", exc)
@@ -180,11 +239,20 @@ def register_telemetry(app: Flask, g: Dict[str, Any]) -> None:
 
     @app.get("/api/metrics")
     def metrics() -> Any:
-        """Return system posture, anomaly timeline, and remediation KPI metrics."""
+        """Return posture history, anomaly timeline, threshold, event buckets, and remediation KPIs."""
         s_store = g.get("soc_store")
-        soc_tasks = s_store.get_remediations() if s_store and hasattr(s_store, "get_remediations") else []
+        soc_tasks = (
+            s_store.get_remediations()
+            if s_store and hasattr(s_store, "get_remediations")
+            else []
+        )
         from backend.soc.models import RemediationStatus
-        soc_rb = sum(1 for t in soc_tasks if getattr(t, "status", None) == RemediationStatus.ROLLED_BACK)
+
+        soc_rb = sum(
+            1
+            for t in soc_tasks
+            if getattr(t, "status", None) == RemediationStatus.ROLLED_BACK
+        )
         rb_count = soc_rb if s_store else store.count_rollback_events()
         findings = store.get_all_findings()
 
@@ -194,13 +262,15 @@ def register_telemetry(app: Flask, g: Dict[str, Any]) -> None:
             t_fix = f.get("t_fix")
             t0 = f.get("t0")
             ttr = round(t_fix - t0, 1) if t_fix and t0 else None
-            items.append(dict(
-                id=f_id,
-                status=f.get("status"),
-                ttd=f.get("tdetect"),
-                verified=f.get("verified"),
-                ttr=ttr,
-            ))
+            items.append(
+                dict(
+                    id=f_id,
+                    status=f.get("status"),
+                    ttd=f.get("tdetect"),
+                    verified=f.get("verified"),
+                    ttr=ttr,
+                )
+            )
 
         done = [i for i in items if i.get("status") == "fixed"]
 
@@ -220,10 +290,14 @@ def register_telemetry(app: Flask, g: Dict[str, Any]) -> None:
 
     @app.get("/api/events")
     def events_api() -> Any:
-        """Query recent event records with optional query and kind filters."""
+        """Query recent telemetry event records with optional `?q=` search and `?kind=` filter."""
         q = request.args.get("q", "")
         kind = request.args.get("kind", "")
-        rows = store.get_telemetry_events(kind=kind or None, query=q or None, limit=300)
+        rows = store.get_telemetry_events(
+            kind=kind or None,
+            query=q or None,
+            limit=300,
+        )
         return jsonify(
             total=store.get_telemetry_events_count(),
             matched=len(rows),
@@ -232,7 +306,7 @@ def register_telemetry(app: Flask, g: Dict[str, Any]) -> None:
 
     @app.get("/api/finding/<k>")
     def finding(k: str) -> Any:
-        """Return detailed finding data including MITRE mapping and risk breakdown."""
+        """Return detailed finding inspection data, MITRE mapping, composite risk, and blast radius."""
         if k not in R:
             return jsonify(error="unknown finding"), 404
 
@@ -246,14 +320,16 @@ def register_telemetry(app: Flask, g: Dict[str, Any]) -> None:
         mitre_name, tactics = MITRE.get(tid, (None, None))
 
         anomaly_list = [
-            a for a in store.get_anomaly_scores(limit=100) if a.get("kind") == "attack"
+            a
+            for a in store.get_anomaly_scores(limit=100)
+            if a.get("kind") == "attack"
         ]
         parts = {"CSPM severity": (W["cspm"], SEVW.get(r["sev"], 0.5))}
         if k == "key" and anomaly_list:
             parts["ML anomaly score"] = (W["ml"], anomaly_list[-1]["score"])
         parts["Asset sensitivity"] = (W["asset"], ASSET[k][1])
 
-        # Integrate dynamic IAM Capability Graph blast radius if available
+        # Integrate dynamic IAM Capability Graph blast radius if available.
         iam_graph = g.get("iam_graph")
         br_data = None
         if iam_graph:
@@ -267,11 +343,16 @@ def register_telemetry(app: Flask, g: Dict[str, Any]) -> None:
             if target_id:
                 try:
                     from backend.graph.blast_radius import calculate_blast_radius
+
                     br = calculate_blast_radius(iam_graph, target_id)
                     br_data = br.to_dict()
                     parts["IAM blast radius"] = (0.25, round(br.score / 100.0, 2))
                 except Exception as err:
-                    logger.debug("Failed computing blast radius for finding %s: %s", k, err)
+                    logger.debug(
+                        "Failed computing blast radius for finding %s: %s",
+                        k,
+                        err,
+                    )
 
         tot = sum(w for w, _ in parts.values())
         rows = [
@@ -284,16 +365,18 @@ def register_telemetry(app: Flask, g: Dict[str, Any]) -> None:
             for n, (w, v) in parts.items()
         ]
 
-        # Audit timeline for this finding
+        # Extract audit timeline entries related to this specific finding.
         audit_lines = store.get_audit_lines()
         rel_lines = [
-            t for t in audit_lines
+            t
+            for t in audit_lines
             if re.search(rf"\b{re.escape(k)}\b", t) or r["title"] in t
         ]
 
         state_fn = g.get("state_fn", lambda _: None)
         matching_events = [
-            e for e in store.get_telemetry_events(limit=100)
+            e
+            for e in store.get_telemetry_events(limit=100)
             if e.get("name") == EVMAP.get(k)
         ][:5]
 
@@ -316,8 +399,15 @@ def register_telemetry(app: Flask, g: Dict[str, Any]) -> None:
             risk=dict(
                 score=round(sum(x["points"] for x in rows)),
                 rows=rows,
-                note="Composite score combining CSPM severity, ML anomaly, asset sensitivity, and IAM capability graph exposure.",
-                excluded=None if br_data else "Graph exposure is not included because the IAM graph is not active.",
+                note=(
+                    "Composite score combining CSPM severity, ML anomaly, "
+                    "asset sensitivity, and IAM capability graph exposure."
+                ),
+                excluded=(
+                    None
+                    if br_data
+                    else "Graph exposure is not included because the IAM graph is not active."
+                ),
             ),
             blast_radius=br_data,
             events=matching_events,

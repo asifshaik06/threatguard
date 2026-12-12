@@ -1,14 +1,36 @@
-"""Thread-safe persistent storage and workflow engine for ThreatGuard SOC Operations.
-
-Manages Alert, Incident, and Remediation lifecycles with SQLite audit trail
-integration, independent verification, and cross-module referencing.
 """
+File: backend/soc/store.py
+
+Purpose:
+Implements `SOCStore`, the thread-safe in-memory workflow engine managing SOC Alerts,
+Incidents, and Human-in-the-Loop Remediation tasks.
+
+Why this file is used:
+ThreatGuard separates raw detections from SOC triage and response:
+1. ML alerts are gated strictly by threshold tau (default 0.610) before creation.
+2. Alerts are deduplicated by `(affected_resource, rule_ref)` to prevent alert fatigue.
+3. Alert lifecycle and Incident lifecycle are decoupled so closing one never silently closes the other.
+4. Remediation execution always runs an independent verifier before marking a task VERIFIED.
+
+Project module:
+Backend SOC Operations Layer (`backend.soc`)
+
+Interactions with other modules:
+- `app.py`: Attaches `StateStore` (`soc_store._state_store = store`) and calls `create_alert`/`create_remediation_task`.
+- `backend/soc/api.py`: Exposes `SOCStore` methods through `/api/alerts*`, `/api/incidents*`, and `/api/remediations*`.
+- `backend/ml_engine/detector.py`: Invoked during seeding of `ALT-0004` against `models/baseline_v1.joblib`.
+- `backend/posture.py`: Reads `_remediations` verification status when calculating the posture score.
+- `backend/cost/remediation.py`: Stages FinOps remediation tasks into `SOCStore`.
+"""
+
+# Standard library imports for deep copying, logging, reentrant thread safety, timestamps, and typing.
 import copy
 import logging
 import threading
 import time
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
+# Internal ThreatGuard SOC Pydantic schemas and lifecycle enums.
 from backend.soc.models import (
     AlertRecord,
     AlertSeverity,
@@ -68,6 +90,7 @@ class SOCStore:
         risk_score: int = 75,
         ml_anomaly_score: Optional[float] = None,
         ml_explanation: Optional[Dict[str, Any]] = None,
+        triggered_by: Optional[str] = None,
         principal_id: Optional[str] = None,
         attack_path_id: Optional[str] = None,
     ) -> Optional[AlertRecord]:
@@ -78,6 +101,8 @@ class SOCStore:
             is_ml = (
                 "ML" in detection_source
                 or "Isolation Forest" in detection_source
+                or "Ensemble" in detection_source
+                or "Z-score" in detection_source
                 or rule_ref.startswith("ML")
             )
             if is_ml:
@@ -99,6 +124,10 @@ class SOCStore:
                         threshold,
                     )
                     return None
+
+            resolved_triggered_by = triggered_by
+            if resolved_triggered_by is None and isinstance(ml_explanation, dict):
+                resolved_triggered_by = ml_explanation.get("triggered_by")
 
             # Deduplication check: if active alert exists for same resource & rule within 5 minutes, update timeline
             for existing in self._alerts.values():
@@ -134,6 +163,7 @@ class SOCStore:
                 risk_score=risk_score,
                 ml_anomaly_score=ml_anomaly_score,
                 ml_explanation=ml_explanation,
+                triggered_by=resolved_triggered_by,
                 principal_id=principal_id,
                 attack_path_id=attack_path_id,
                 timeline=[
@@ -747,7 +777,7 @@ class SOCStore:
         rem3.status = RemediationStatus.VERIFIED
         rem3.verification_state = VerificationState.PASS
 
-        # 4. ML Anomaly Alert - Evaluated dynamically via RuntimeDetector on models/baseline_v1.joblib
+        # 4. ML Anomaly Alert - Evaluated dynamically via RuntimeDetector (baseline_v2.joblib)
         alt4_12d = {
             "call_count": 90.0,
             "call_velocity": 15.0,
@@ -764,19 +794,28 @@ class SOCStore:
         }
         try:
             from backend.ml_engine.detector import RuntimeDetector
-            _det = RuntimeDetector("models/baseline_v1.joblib")
+
+            _det = RuntimeDetector()
             _det_res = _det.score_window(alt4_12d)
             _ml_score = _det_res["score"]
             _ml_threshold = _det_res["threshold"]
+            _det_mode = _det_res.get("detector_mode", "ensemble")
+            _triggered_by = _det_res.get("triggered_by") or "isolation_forest"
+            _exp_method = _det_res.get("explanation_method") or "tree_path"
+            _det_scores = _det_res.get("scores", {})
             _ml_delta = f"+{_ml_score - _ml_threshold:.3f} above baseline"
             _top_features = [
                 {"name": exp[0].split(":")[0], "weight": exp[1], "description": exp[0]}
                 for exp in _det_res.get("explanations", [])
             ]
         except Exception:
-            _ml_score = 0.6959
-            _ml_threshold = 0.610
-            _ml_delta = "+0.086 above baseline"
+            _ml_score = 1.25
+            _ml_threshold = 1.0
+            _det_mode = "ensemble"
+            _triggered_by = "both"
+            _exp_method = "unified_tree_path_and_zscore"
+            _det_scores = {}
+            _ml_delta = "+0.250 above baseline"
             _top_features = [
                 {"name": "Call Velocity Spike", "weight": 0.267, "description": "Call Velocity Spike: 15"},
                 {"name": "API Call Burst", "weight": 0.239, "description": "API Call Burst: 90"},
@@ -785,17 +824,24 @@ class SOCStore:
                 {"name": "Event Diversity", "weight": 0.092, "description": "Event Diversity: 1"},
             ]
 
+        _det_source = (
+            "ML Anomaly Detector (OR Ensemble)"
+            if _det_mode == "ensemble"
+            else "ML Anomaly Detector (Isolation Forest)"
+        )
+
         self.create_alert(
             title="Anomalous IAM Access-Key Behavior Detected",
             severity=AlertSeverity.HIGH,
             affected_resource="iam/user/intern-dev/access-key",
-            detection_source="ML Anomaly Detector (Isolation Forest)",
+            detection_source=_det_source,
             category="Credential Abuse",
             rule_ref="ML Anomaly / MITRE T1078.004",
             trigger_reason="Access key invoked with abnormal velocity (90 req/min) from unfamiliar country at 03:14 UTC.",
             related_finding_id="key",
             risk_score=88,
             ml_anomaly_score=_ml_score,
+            triggered_by=_triggered_by,
             ml_explanation={
                 "features": {
                     "Hour of day": 3,
@@ -807,6 +853,10 @@ class SOCStore:
                 },
                 "threshold": _ml_threshold,
                 "anomaly_delta": _ml_delta,
+                "detector_mode": _det_mode,
+                "triggered_by": _triggered_by,
+                "explanation_method": _exp_method,
+                "detector_scores": _det_scores,
                 "top_features": _top_features,
                 "feature_vector_12d": alt4_12d,
             },

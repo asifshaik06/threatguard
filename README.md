@@ -46,9 +46,10 @@ By default, the platform operates against a local AWS emulator (`moto` on port `
 - [24. Running Automated Tests and Quality Verification](#24-running-automated-tests-and-quality-verification)
 - [25. Security Scanning](#25-security-scanning)
 - [26. REST API Documentation](#26-rest-api-documentation)
-- [27. Security and Simulator Limitations](#27-security-and-simulator-limitations)
-- [28. Future Improvements](#28-future-improvements)
-- [29. License and Project Attribution](#29-license-and-project-attribution)
+- [27. Threats to Validity and Limitations](#27-threats-to-validity-and-limitations)
+- [28. Evaluation History (Phases 0-5)](#28-evaluation-history-phases-0-5)
+- [29. Future Improvements](#29-future-improvements)
+- [30. License and Project Attribution](#30-license-and-project-attribution)
 
 ---
 
@@ -62,7 +63,7 @@ ThreatGuard unifies these operational requirements into a single cohesive archit
 
 ## 2. Problem Statement
 
-Enterprise cloud security operations face four fundamental operational challenges:
+Cloud security operations face four fundamental operational challenges:
 
 1. **Alert Fatigue and Lack of Context:** Traditional SIEM platforms generate high volumes of isolated alerts without correlating related activities or providing clear explanations of anomalous behavior.
 2. **Hidden Multi-Hop Privilege Escalation:** Static IAM analyzers evaluate user policies in isolation. Attackers frequently exploit combinations of seemingly low-risk permissions across intermediate roles to move laterally and achieve administrative access.
@@ -83,9 +84,9 @@ Enterprise cloud security operations face four fundamental operational challenge
 
 ## 4. Key Features
 
-- **Hybrid Detection Pipeline:** Combines deterministic security checks (`s3`, `ct`, `sg` mapped to CIS AWS Foundation Benchmark references) with an unsupervised behavioral ML detector (`key`) and statistical/ML evaluation baselines.
-- **Calibrated Isolation Forest:** An unsupervised ensemble of 200 isolation trees (`IsolationForest(n_estimators=200, random_state=0)`) trained on benign synthetic 5-minute windows and calibrated at the 99th percentile of benign validation scores ($\tau \approx 0.610$, exact `0.6099879146769269`) across 12 temporal features.
-- **Tree-Path Information Gain Attribution:** Custom lightweight heuristic traversing the Isolation Forest estimator trees to estimate feature contributions (with standardized Z-score fallback), avoiding third-party C/SHAP dependencies.
+- **Hybrid Detection Pipeline:** Combines deterministic security checks (`s3`, `ct`, `sg` mapped to CIS AWS Foundation Benchmark references) with an unsupervised OR-ensemble ML detector (`key`) and statistical/ML evaluation baselines.
+- **Calibrated OR Ensemble & Isolation Forest:** Combines `IsolationForest(n_estimators=200, random_state=0)` OR standardized `log1p` Z-score (`DETECTOR_MODE=ensemble` default, `isolation_forest` selectable) serialized in `models/baseline_v2.joblib` (`baseline_v1.joblib` preserved), trained on synthetic benign 5-minute windows with `error_ratio` guarded by `min_calls_guard_5` and calibrated at the 99.5th percentile of synthetic validation benign windows (`0.6185` IF, `2.6860` Z-score -> normalized `score > 1.0`).
+- **Unified Local Attribution (XAI):** Combines Tree-Path Information Gain Attribution (when Isolation Forest triggers) with `log1p`-standardized Z-score contributions (when Z-score triggers, averaged `50/50` when both fire), avoiding heavy C/SHAP runtime dependencies while validating rank correlation against `-shap.TreeExplainer` in dev benchmarks.
 - **NetworkX IAM Attack Graph:** Directed graph (`nx.DiGraph`) modeling IAM users, roles, groups, policies, and cloud resources (`S3`, `EC2`, `KMS`) with bounded simple-path enumeration (`nx.all_simple_paths`), deterministic `PolicyEvaluator` classification (`CONFIRMED`, `POTENTIAL`, `BLOCKED`, `UNVERIFIED`), and heuristic blast-radius scoring.
 - **Closed-Loop Remediation:** Tracks remediation tasks across `Pending`, `Approved`, `In Progress`, `Applied`, `Verified`, `Failed`, and `Rolled Back` states with pre-remediation configuration snapshots (`before_config`) and expected target states (`after_config`).
 - **Independent State Verification:** Post-remediation verification queries active Moto/AWS APIs (or re-runs scenario graph analysis) to return `PASS`, `PARTIAL`, `FAIL`, or `UNVERIFIED` before updating posture state or crediting realized FinOps savings.
@@ -116,7 +117,7 @@ flowchart TD
     subgraph DETECTION["2. Hybrid Detection Pipeline"]
         CIS["CIS Rule Scanner<br/>(S3 PAB, CloudTrail, EC2 SG)"]
         AGG["Streaming 12-Feature Aggregator<br/>(5-Min Identity Windows)"]
-        IFOREST["Isolation Forest (200 Trees)<br/>Calibrated Threshold Tau = 0.610"]
+        IFOREST["OR Ensemble: IF OR Z-Score (p99.5)<br/>Selectable via DETECTOR_MODE (default: ensemble)"]
         BENCH["Offline Evaluation Baselines<br/>(LOF, One-Class SVM, Z-Score)"]
         PROBES --> CIS
         PROBES --> AGG
@@ -178,7 +179,7 @@ In parallel with security detection, the **Cost Intelligence & FinOps Pipeline**
 | **Numerical Computing** | NumPy / SciPy / Pandas | 2.5.4 / 1.18.1 / 3.1.1 | Feature aggregation, matrix math, statistical threshold calibration |
 | **Data Visualization** | Apache ECharts | 6.1.0 | Interactive Canvas/SVG telemetry timelines, IAM attack graphs, and FinOps spend breakdowns |
 | **Data Persistence** | SQLite (WAL mode) | 3.x | Immutable `cost_reports` snapshots and SHA-256 hash-chained audit ledger (`SOCStore` state is in-memory) |
-| **Testing and Security**| Pytest / Secret & Quality Scripts | 9.2.0 | 304-test regression suite across 32 test modules, secret scanning, and Gitleaks pre-commit integration |
+| **Testing and Security**| Pytest / Secret & Quality Scripts | 9.2.0 | 313-test regression suite across 34 test modules, secret scanning, and Gitleaks pre-commit integration |
 
 ---
 
@@ -254,8 +255,9 @@ cloudguardian/                  # Local repository root (ThreatGuard application
 |   |-- portfolio_launch_assets.md
 |   |-- results_table.md
 |-- models/                     # Trained ML model artifacts
-|   |-- baseline_v1.joblib
-|-- reports/                    # Quality assurance audit reports
+|   |-- baseline_v1.joblib      # Preserved legacy v1 artifact (tau = 0.610)
+|   |-- baseline_v2.joblib      # Production v2 OR-ensemble + Z-score + IF artifact
+|-- reports/                    # ML rigor evaluation & QA audit reports
 |   |-- independent_qa_audit.md
 |-- scripts/                    # Training, validation, quality, and security scripts
 |   |-- gitleaks_precommit.py
@@ -274,16 +276,16 @@ cloudguardian/                  # Local repository root (ThreatGuard application
 |   |-- favicon.* / apple-touch-icon.png
 |   |-- img/
 |   |-- vendor/echarts.min.js
-|-- tests/                      # Automated test suite (32 test modules, 34 files)
+|-- tests/                      # Automated test suite (34 test modules, 36 files)
     |-- integration/            # Workflow, security hardening & Cost API integration tests (12 modules)
-    |-- unit/                   # Component isolation & ML evaluation unit tests (20 modules)
+    |-- unit/                   # Component isolation & ML evaluation unit tests (22 modules)
 ```
 
 ### Test Suite Organization
 
-The recorded 304-test regression suite is organized across 32 test modules (`34` files including `__init__.py`) in two test scopes:
+The recorded 313-test regression suite is organized across 34 test modules (`36` files including `__init__.py`) in two test scopes:
 
-- **Unit Tests (`tests/unit/` — 20 modules, 180 tests):** Validates component logic in isolation, including AWS endpoint lockout guards (`test_aws_safety`), blast radius exposure scoring (`test_blast_radius`), Cost Intelligence pricing, resource estimation, optimization findings, remediation verification, and FinOps Demo idempotency/live-guard isolation (`test_cost_intelligence`), bounded escalation pathfinding (`test_escalation`), CloudTrail event schema parsing (`test_event_schema`), IAM capability directed graph construction (`test_iam_graph`), leakage-free ML splits (`test_ml_leakage_free_splits`), Phase 2 ML metrics (`test_ml_phase2_metrics`), Phase 3 ML baseline/diagnostic checks (`test_ml_phase3_experiments`), anomaly scoring determinism (`test_ml_score_reproducibility`), decision threshold enforcement at $\tau = 0.610$ (`test_ml_threshold_enforcement`), model inference pipelines (`test_ml_unification`), deterministic IAM policy evaluation (`test_policy_evaluator`), security posture recovery lifecycles (`test_posture_and_remediation_lifecycle`), scenario catalog templates (`test_scenario_definitions`), remediation verification (`test_scenario_remediation`), session sandboxing (`test_scenario_session`), API authentication security and `SessionStore` CSRF enforcement (`test_security`), SOC alert/incident/remediation workflows (`test_soc_store`), and thread-safe state concurrency (`test_state_thread_safety`).
+- **Unit Tests (`tests/unit/` — 22 modules, 189 tests):** Validates component logic in isolation, including AWS endpoint lockout guards (`test_aws_safety`), blast radius exposure scoring (`test_blast_radius`), Cost Intelligence pricing, resource estimation, optimization findings, remediation verification, and FinOps Demo idempotency/live-guard isolation (`test_cost_intelligence`), bounded escalation pathfinding (`test_escalation`), CloudTrail event schema parsing (`test_event_schema`), IAM capability directed graph construction (`test_iam_graph`), leakage-free ML splits (`test_ml_leakage_free_splits`), Phase 2 ML metrics (`test_ml_phase2_metrics`), Phase 3 ML baseline/diagnostic checks (`test_ml_phase3_experiments`), Phase 4 ablations and slow-and-low sweeps (`test_ml_phase4_experiments`), Phase 5 XAI/SHAP validation and mimicry tests (`test_ml_phase5_xai`), `baseline_v2` scoring determinism (`test_ml_score_reproducibility`), ensemble/single-detector threshold enforcement (`test_ml_threshold_enforcement`), model inference pipelines, `log1p` Z-score XAI fix, and `DETECTOR_MODE` switching (`test_ml_unification`), deterministic IAM policy evaluation (`test_policy_evaluator`), security posture recovery lifecycles (`test_posture_and_remediation_lifecycle`), scenario catalog templates (`test_scenario_definitions`), remediation verification (`test_scenario_remediation`), session sandboxing (`test_scenario_session`), API authentication security and `SessionStore` CSRF enforcement (`test_security`), SOC alert/incident/remediation workflows (`test_soc_store`), and thread-safe state concurrency (`test_state_thread_safety`).
 - **Integration Tests (`tests/integration/` — 12 modules, 124 tests):** Validates multi-service interactions across HTTP routes and mock AWS infrastructure, including alerts inspection workflows (`test_alerts_page_audit`), core Flask REST endpoints (`test_api_endpoints`), Cost Intelligence APIs, report persistence, HITL remediation, and FinOps Demo workflow (`test_cost_api`), IAM graph and attack-path APIs (`test_graph_api`), alert-to-incident escalation workflows (`test_incident_escalation`), incident filtering state transitions (`test_incident_filtering`), playground remediation lifecycles (`test_playground_remediation`), CloudTrail replay ingestion pipelines (`test_replay_pipeline`), attack simulation lab execution APIs (`test_scenario_api`), SOC operations endpoints (`test_soc_api`), end-to-end authentication hardening and CSRF validation (`test_security_hardening`), and targeted end-to-end workflow checks for attack-to-alert, 6-stage incident lifecycle, remediation rollback, custom scenario risk-level validation, and audit hash-chain integrity (`test_university_evaluator_audit`).
 
 ### Module Responsibility Reference
@@ -293,12 +295,12 @@ The recorded 304-test regression suite is organized across 32 test modules (`34`
 | `backend/cost/` | Collects active Moto/AWS EC2, EBS, S3, IAM, CloudTrail, and STS inventory, estimates monthly spend against configurable regional pricing rates, identifies FinOps optimization findings, executes/verifies cost remediations, renders 11-section reports, and manages the optional FinOps Demo Scenario. |
 | `backend/graph/` | Builds the NetworkX IAM capability directed graph (`nx.DiGraph`), computes heuristic blast-radius scores, executes bounded simple-path escalation tracing (`nx.all_simple_paths`), and evaluates IAM policies with explicit `Deny` precedence (`PolicyEvaluator`). |
 | `backend/ingestion/` | Ingests CloudTrail management events, validates schemas with Pydantic, deduplicates by `event_id`, normalizes UTC timestamps and principal identifiers, and streams parsed events into rolling observation windows. |
-| `backend/ml_engine/` | Extracts 12 behavioral features across 5-minute sliding identity windows, trains and calibrates unsupervised baselines (`trainer.py`), executes Isolation Forest scoring against calibrated threshold $\tau \approx 0.610$, and computes heuristic Tree-Path Information Gain Attribution. |
+| `backend/ml_engine/` | Extracts 12 behavioral features across 5-minute sliding identity windows (`min_calls_guard_5` for `error_ratio`), trains and calibrates unsupervised baselines (`trainer.py`), executes configurable `DETECTOR_MODE` scoring (`ensemble` p99.5 OR vs. `isolation_forest` p99) with `models/baseline_v2.joblib`, and computes unified Tree-Path + `log1p` Z-score XAI attribution. |
 | `backend/scenarios/` | Manages 12 predefined attack simulation scenarios, tracks isolated in-memory `ScenarioSessionManager` graph sessions, and validates simulated policy/edge remediation fixes. |
-| `backend/soc/` | Manages the in-memory `SOCStore` for alert triage, 6-stage incident response, and HITL remediation queues, appending state mutations to the SQLite SHA-256 hash-chained ledger. |
+| `backend/soc/` | Manages the in-memory `SOCStore` for alert triage, 6-stage incident response, and HITL remediation queues, recording `triggered_by` metadata and appending state mutations to the SQLite SHA-256 hash-chained ledger. |
 | `static/` | Implements the responsive single-page application frontend featuring the dark/light SOC theme, reactive tab controllers, modal inspectors, collapsible FinOps report history, and Apache ECharts visualizations. |
-| `models/` | Houses the serialized 200-estimator Isolation Forest, LOF, and One-Class SVM machine learning bundle (`baseline_v1.joblib`) calibrated at the 99th percentile of benign validation windows. |
-| `tests/` | Houses the 29-module automated regression suite covering unit component logic, API integration routes, Cost Intelligence, AWS safety isolation, security hardening, and closed-loop remediation workflows. |
+| `models/` | Houses `models/baseline_v2.joblib` (200-estimator IF, LOF, OCSVM, `log1p` Z-score statistics, p99 single-detector thresholds, p99.5 OR-ensemble thresholds, and provenance metadata) alongside preserved legacy `models/baseline_v1.joblib`. |
+| `tests/` | Houses the 34-module automated regression suite covering unit component logic, ML rigor/XAI checks, API integration routes, Cost Intelligence, AWS safety isolation, security hardening, and closed-loop remediation workflows. |
 
 ---
 
@@ -328,44 +330,36 @@ Visual assets included in the repository: brand header and emblem PNG/SVG graphi
 
 ## 9. Machine Learning Detection Methodology
 
-ThreatGuard evaluates four unsupervised anomaly detectors trained on benign 5-minute behavioral windows extracted from synthetic CloudTrail sequences (`backend/ml_engine/trainer.py`), with **Isolation Forest** serving as the primary runtime detector.
+ThreatGuard evaluates unsupervised behavioral detectors trained on **synthetic** benign 5-minute CloudTrail windows (`backend/ml_engine/trainer.py`), with the **OR Ensemble (`Isolation Forest OR Z-score`)** (`DETECTOR_MODE=ensemble`, default) serving as the production detector in `models/baseline_v2.joblib`, and standalone **Isolation Forest** (`DETECTOR_MODE=isolation_forest`) selectable via configuration. Controlled precision, recall, F1, PR-AUC, and benign FPR metrics come exclusively from synthetic benchmarks (`synthetic easy`, `synthetic hard`, `mimicry`); public `Splunk` logs provide 7 development windows, and `flaws.cloud` (`43,847` windows across 3 chunks) provides an **unlabelled alert rate only**.
 
-### Model Ensemble Components
+### Model Components & Ensemble Formulation
 
-1. **Isolation Forest (Primary Operational Model):**
-   An ensemble of $T = 200$ isolation trees (`IsolationForest(n_estimators=200, random_state=0)`) that recursively partition the `log1p`-compressed and `StandardScaler`-standardized feature space using randomized cuts. Anomalies isolate with shorter expected path lengths than normal behavior.
-2. **Local Outlier Factor (LOF):**
-   Configured with `n_neighbors=20` and `novelty=True`, computing local neighborhood density deviations for comparative benchmark evaluation.
-3. **One-Class Support Vector Machine (OCSVM):**
-   Configured with `nu=0.01` and `gamma="scale"` (RBF kernel), enclosing normal training windows within a soft margin for comparative evaluation.
-4. **Z-Score Statistical Baseline:**
-   Computes the maximum standardized deviation across the 12 features using a variance/standard-deviation floor of `0.1` (`std_floored = max(sqrt(var), 0.1)`) to stabilize sparse zero-variance features.
+1. **OR Ensemble (Default Production Detector):**
+   Combines `IsolationForest` OR standardized `log1p` Z-score using per-detector thresholds calibrated at the **99.5th percentile** (`CALIBRATION_QUANTILE_ENSEMBLE = 0.995`) of synthetic benign validation scores:
+   $$\text{Score}_{\text{OR}}(x) = \max\!\left(\frac{s_{\text{IF}}(x)}{\tau_{\text{IF}, 0.995}},\; \frac{s_{Z}(x)}{\tau_{Z, 0.995}}\right) > 1.0$$
+   Using `ensemble` mode compensates for standalone Isolation Forest underperformance on hard synthetic attacks (mixed business hours, known IPs, slow-and-low call rates) while preserving multivariate Tree-Path sensitivity. Every alert records `triggered_by` (`isolation_forest`, `zscore`, or `both`).
+2. **Isolation Forest (Selectable Standalone Mode):**
+   An ensemble of $T = 200$ isolation trees (`IsolationForest(n_estimators=200, random_state=0)`) partitioning `log1p`-compressed and `StandardScaler`-standardized features, with negated `score_samples(x_scaled)`.
+3. **Z-Score Statistical Detector:**
+   Computes the maximum standardized deviation across the 12 `log1p`-preprocessed features using a standard-deviation floor of `0.1` (`std_floored = max(sqrt(var), 0.1)`).
+4. **Benchmark Baselines (`LOF` and `OneClassSVM`):**
+   Evaluated alongside `OR Ensemble`, `Z-score`, and `Isolation Forest` using `LocalOutlierFactor(n_neighbors=20, novelty=True)` and `OneClassSVM(nu=0.01, gamma="scale")`.
 
-### Isolation Forest Formulation
+### Threshold Calibration & Generated Evaluation Summary (`models/baseline_v2.joblib`)
 
-The standard Isolation Forest anomaly score $s(x, n)$ for an observation vector $x$ over a subsample size $n$ is given by:
+In `backend/ml_engine/trainer.py`, `StandardScaler` and detectors are fitted exclusively on **synthetic** benign training windows (`Days 0–9` of `gen_benign`, `1,632` windows in `time` split) with strict causal history (`freeze_history=True`, `update_on_attack=False`). Decision thresholds are calibrated on **synthetic** benign validation windows (`Days 10–13`, `406` windows) at `p99.5` for the OR ensemble (`0.6185` IF, `2.6860` Z-score -> normalized `1.0`) and `p99` for standalone detectors (`0.6154` IF, `2.6276` Z-score) to bound false alarms on synthetic baseline traffic rather than claiming a guaranteed 1% false-alarm rate on arbitrary production clouds. Legacy `models/baseline_v1.joblib` remains preserved on disk; if the target bundle is absent, `RuntimeDetector` falls back to a dummy 50-tree estimator for isolated unit testing.
 
-$$s(x, n) = 2^{-\frac{\mathbb{E}(h(x))}{c(n)}}$$
+Generated benchmark table (`docs/results_table.md` via `scripts/make_table.py`, `time` split, **synthetic hard**, plus dev/unlabelled logs):
 
-Where $h(x)$ is the path length required to isolate sample $x$, $\mathbb{E}(h(x))$ is the average path length across all 200 trees, and $c(n)$ is the average path length of unsuccessful searches in a Binary Search Tree. The exact harmonic formulation is:
+| Detector | Precision (synthetic hard) | Recall (synthetic hard) | F1 (synthetic hard) | PR-AUC (synthetic hard) | Benign FPR (synthetic hard) | False alarms/hr (synthetic hard) | Splunk 7-window dev cases flagged | flaws.cloud alert rate (unlabelled only) |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| OR Ensemble (IF+Z) | 0.735 | 0.923 | 0.818 | 0.929 | 0.0122 | 0.123 | 7 of 7 | 29.06% |
+| Z-score | 0.825 | 0.846 | 0.835 | 0.87 | 0.0066 | 0.066 | 7 of 7 | 19.06% |
+| Isolation Forest | 0.654 | 0.436 | 0.523 | 0.561 | 0.0084 | 0.085 | 7 of 7 | 16.07% |
+| LocalOutlierFactor | 0.604 | 0.821 | 0.696 | 0.862 | 0.0197 | 0.198 | 3 of 7 | 79.47% |
+| OneClassSVM | 0.621 | 0.923 | 0.742 | 0.903 | 0.0206 | 0.208 | 7 of 7 | 34.65% |
 
-$$c(n) = 2 H(n - 1) - \frac{2(n - 1)}{n}$$
-
-And the standard Euler–Mascheroni logarithmic approximation is:
-
-$$c(n) \approx 2 \ln(n - 1) + 2\gamma - \frac{2(n - 1)}{n}, \quad \gamma \approx 0.5772156649$$
-
-- When $s \to 1.0$: The sample is isolated early and behaves as an anomaly.
-- When $s < 0.5$: The sample behaves consistently with normal training density.
-- In Python runtime (`backend/ml_engine/detector.py`), ThreatGuard uses scikit-learn's `-iso_model.score_samples(x_scaled)[0]` so higher numeric scores consistently indicate greater anomaly severity across all four detectors.
-
-### Threshold Calibration
-
-In `backend/ml_engine/trainer.py`, the `StandardScaler` and detectors are fitted exclusively on benign training windows (Days 0–9 of `gen_benign`). Decision thresholds are calibrated at the **99th percentile (`CALIBRATION_QUANTILE = 0.99`) of benign validation scores** (Days 10–13), targeting an approximate **1.0% false alarm rate (FAR)** on benign activity:
-
-$$\tau \approx 0.610 \quad (\text{exact serialized threshold: } 0.6099879146769269)$$
-
-Observations with negated `score_samples` strictly exceeding $\tau$ (`score_if > threshold_if`) are classified as anomalous (`is_anomaly = True`). Note that if `models/baseline_v1.joblib` is absent, `RuntimeDetector` falls back to a dummy 50-tree `IsolationForest` with default threshold `0.5` for isolated unit testing.
+Across `identity` split (`synthetic hard`, disjoint held-out users), `OR Ensemble (IF+Z)` reached Precision `0.971`, Recall `0.872`, F1 `0.919`, PR-AUC `0.892` (Benign FPR `0.0016`), compared to standalone `Isolation Forest` F1 `0.453` (Recall `0.308`). See `docs/results_table.md` for all six controlled combinations (`time` and `identity` x `synthetic easy`, `synthetic hard`, and `mimicry`).
 
 ---
 
@@ -379,7 +373,7 @@ ThreatGuard extracts 12 numerical behavioral features aggregated over a sliding 
 | :-: | :--- | :--- | :--- |
 | 1 | `call_count` | Integer | Total number of API invocations in the current observation window. |
 | 2 | `call_velocity` | Float | Rate of API calls relative to historical baseline mean ($\bar{N}_{\text{hist}} + 1$ smoothing; defaults to 1.0 until $\ge 3$ historical windows). |
-| 3 | `error_ratio` | Float [0, 1] | Proportion of API calls returning an error code (e.g., `AccessDenied`), indicating unauthorized probing. |
+| 3 | `error_ratio` | Float [0, 1] | Proportion of API calls returning an error code when `call_count >= 5` (`min_calls_guard_5`; `0.0` when `call_count < 5` to suppress single-call error noise). |
 | 4 | `unique_services` | Integer | Number of distinct AWS service namespaces accessed (`s3`, `iam`, `sts`, etc.). |
 | 5 | `unique_events` | Integer | Number of distinct API action names invoked during the observation window. |
 | 6 | `enumeration_ratio` | Float [0, 1] | Proportion of reconnaissance actions (`List*`, `Describe*`, `Get*`). |
@@ -398,7 +392,7 @@ For an identity observation window $W_t$ containing $N_t$ events:
 | :--- | :--- |
 | `call_count` | $N_t = \sum_{e \in W_t} 1$ |
 | `call_velocity` | $V_t = \frac{N_t}{\bar{N}_{\text{hist}} + 1}$ (warm-up default: 1.0) |
-| `error_ratio` | $E_t = \frac{1}{N_t} \sum_{e \in W_t} \mathbf{1}[e.\text{errorCode} \neq \emptyset]$ |
+| `error_ratio` | $E_t = \frac{1}{N_t} \sum_{e \in W_t} \mathbf{1}[e.\text{errorCode} \neq \emptyset]$ if $N_t \ge 5$, else $0$ (`min_calls_guard_5`) |
 | `unique_services` | $S_t = \vert \{e.\text{service} \mid e \in W_t\} \vert$ |
 | `unique_events` | $A_t = \vert \{e.\text{action} \mid e \in W_t\} \vert$ |
 | `enumeration_ratio` | $R_t = \frac{1}{N_t} \sum_{e \in W_t} \mathbf{1}[e.\text{action} \in \mathcal{A}_{\text{enum}}]$ |
@@ -413,17 +407,16 @@ For an identity observation window $W_t$ containing $N_t$ events:
 
 ## 11. Explainable AI (XAI) Methodology
 
-To provide lightweight local interpretability without third-party attribution libraries (such as SHAP) or C-compiler dependencies, ThreatGuard implements a **custom heuristic** called **Tree-Path Information Gain Attribution** in `backend/ml_engine/xai.py` (`explain_isolation_forest_sample`).
+To provide lightweight local interpretability without third-party attribution libraries (such as SHAP) or C-compiler dependencies in production, ThreatGuard implements unified local attribution in `backend/ml_engine/xai.py` (`explain_ensemble_sample`):
 
-When `RuntimeDetector.score_window` flags an anomaly (`is_anomaly` or `score_z > 4.4`), the explainer traverses every tree in `iso_model.estimators_` along the transformed sample `x_transformed` (`log1p` + `StandardScaler`). At each internal split node $k$ using feature $f$, it accumulates a sample-density drop heuristic:
+- **When `isolation_forest` triggers:** Uses **Tree-Path Information Gain Attribution** (`explain_isolation_forest_sample`), traversing every tree in `iso_model.estimators_` along `x_transformed` (`log1p` + `StandardScaler`) and accumulating split isolation density drops:
+  $$\text{Gain}(k) = \max\Big(0,\; \log_2\big(n_{\text{parent}}(k)\big) - \log_2\big(n_{\text{child}}(k) + 1\big)\Big)$$
+- **When `zscore` triggers:** Uses **Standardized `log1p` Z-Score Attribution** (`explain_zscore_sample`), computing normalized $|(\text{log1p}(x) - \mu) / \max(\sigma, 0.1)|$ shares consistent with how `StandardScaler` was fitted (fixing the prior raw-feature subtraction bug).
+- **When `both` trigger:** Computes an equal-weighted `50/50` combination of Tree-Path shares and standardized `log1p` Z-score shares, renormalized across the 12 features (`unified_tree_path_and_zscore`).
 
-$$\text{Gain}(k) = \max\Big(0,\; \log_2\big(n_{\text{parent}}(k)\big) - \log_2\big(n_{\text{child}}(k) + 1\big)\Big)$$
+In Phase 5 validation on `synthetic hard` alerts across 20 seeds (with dev-only `shap` in `requirements-dev.txt`), Tree-Path shares showed Spearman correlation `0.678 +/- 0.227` (`time`) and `0.764 +/- 0.156` (`identity`) against `-shap.TreeExplainer`, with top-1 deletion score drops of `0.0785 [0.0731, 0.0844]` (`time`) and `0.0719 [0.0679, 0.0764]` (`identity`) vs. random-feature drops of `0.0114` and `0.0107`. Standardized Z-score shares yielded top-1 deletion score drops of `3.9897 [3.7752, 4.1800]` (`time`) and `3.7220 [3.5242, 3.9408]` (`identity`) vs. random `0.2829` and `0.1893`.
 
-$$\text{RawAttribution}(f) = \sum_{t=1}^{T} \sum_{k \in \text{Splits}(t, f)} \text{Gain}(k), \qquad \text{Share}(f) = \frac{\text{RawAttribution}(f)}{\sum_{j=1}^{12} \text{RawAttribution}(j)}$$
-
-Where $n_{\text{parent}}(k)$ is `tree.n_node_samples[node]` and $n_{\text{child}}(k)$ is `tree.n_node_samples[next_node]` along the traversed branch. The top $k = 5$ features by normalized `Share(f)` are paired with plain-English formatted values from `x_raw` (rounded to 3 decimal places). If `estimators_` is unavailable or the total accumulated gain is $\le 10^{-9}$, `explain_isolation_forest_sample` falls back to `explain_zscore_sample`, which normalizes $|(x_{\text{raw}} - \mu) / \max(\sigma, 0.1)|$ shares.
-
-> **Methodological Assumptions and Limitations:** Tree-Path Information Gain Attribution is a **custom tree-traversal heuristic**, not Shapley values (SHAP) or an axiomatically exact game-theoretic attribution method. Contributions depend on the random splits drawn during Isolation Forest training, do not satisfy Shapley efficiency or symmetry axioms, reflect split behavior on transformed inputs rather than causal counterfactuals, and explain only the `IsolationForest` model (not LOF or One-Class SVM).
+> **Methodological Assumptions and Limitations:** Tree-Path Information Gain Attribution is a custom tree-traversal heuristic rather than exact Shapley values; contributions depend on random splits drawn during training and do not establish causal necessity in real AWS environments.
 
 ---
 
@@ -1115,6 +1108,8 @@ pip install -r requirements.txt
 | `TG_CHAT_ID` | *(empty)* | Optional authorized Telegram chat ID. |
 | `TG_ALLOWED_USERS` | *(empty)* | Optional comma-separated allowlist of authorized Telegram user IDs. |
 | `CG_BASELINE` | `1` | Enables background simulated baseline telemetry generation in simulator mode. |
+| `DETECTOR_MODE` | `ensemble` | Selects ML runtime detection mode: `ensemble` (IF OR Z-score, p99.5) or `isolation_forest` (p99). |
+| `THREATGUARD_MODEL_PATH` | `models/baseline_v2.joblib` | Path to the trusted serialized ML bundle loaded by `RuntimeDetector`. |
 | `CG_VIDEO_URL` | *(empty)* | Optional walkthrough video URL surfaced in `/api/state`. |
 
 ---
@@ -1175,7 +1170,7 @@ ThreatGuard uses a decoupled two-process local architecture: the **Moto AWS simu
 
 ## 24. Running Automated Tests and Quality Verification
 
-ThreatGuard's test suite spans **32 test modules** (`20` unit modules in `tests/unit/` and `12` integration modules in `tests/integration/`), with **304 passing tests** (`180` unit + `124` integration) in the latest verification run:
+ThreatGuard's test suite spans **34 test modules** (`22` unit modules in `tests/unit/` and `12` integration modules in `tests/integration/`), with **313 passing tests** (`189` unit + `124` integration) in the latest verification run:
 
 ```powershell
 # Run the complete regression test suite
@@ -1195,8 +1190,8 @@ git diff --check
 
 ### Latest Recorded Verification Run
 
-- **Automated Test Suite (`pytest -q`):** `304 passed in 43.83s` (`0` failed, `0` skipped; `180` unit in `24.48s` + `124` integration in `28.15s`).
-- **ML Reproducibility (`scripts/train_eval.py --verify-only`):** `features_identical: true`, `log_features_identical: true`, `max_score_diff: 0.0`, `prediction_mismatches: 0/1095`.
+- **Automated Test Suite (`pytest -q`):** `313 passed in 47.19s` (`0` failed, `0` skipped; `189` unit + `124` integration).
+- **ML Reproducibility (`scripts/train_eval.py --verify-only`):** `features_identical: true`, `log_features_identical: true`, `training_data_hash_identical: true`, `max_score_diff: 0.0`, `prediction_mismatches: 0/1105` against `models/baseline_v2.joblib`.
 - **Secret Scan (`scripts/security/scan_secrets.py`):** Passed (`0` exposed production secrets across `117` tracked files).
 - **Gitleaks & Formatting:** `scripts/gitleaks_precommit.py` and `git diff --check` exited with code `0`.
 
@@ -1309,17 +1304,34 @@ All routes marked **Required** enforce `@require_auth` (HTTP `401` if unauthenti
 
 ---
 
-## 27. Security and Simulator Limitations
+## 27. Threats to Validity and Limitations
 
-- **Moto Is a Local Simulator, Not Live AWS:** ThreatGuard targets the local Moto AWS emulator (`http://127.0.0.1:5000`) by default. Automated `safe_setup()` provisioning in `CG_LIVE_AWS=1` mode is blocked unless `CG_ALLOW_LIVE_SETUP=1`, and FinOps demo/remediation mutations are always blocked when `CG_LIVE_AWS=1`.
-- **Pricing & Usage Estimate Assumptions:** FinOps dollar amounts come from `backend/cost/pricing_dataset.json` and configured monthly operating hours (default `730` hours/month). **Reported USD figures are engineering estimates, not actual AWS billing invoices, Cost & Usage Reports (CUR), or AWS Cost Explorer charges.**
-- **Simulator Telemetry & Billing API Gaps:** Moto does not emit CloudWatch CPU/memory/network time series, does not implement `cloudtrail:LookupEvents`, and does not price EBS snapshots, extra IOPS, S3 request/retrieval fees, or S3 `STANDARD_IA` minimum duration/size floors. Findings relying on external runtime utilization are explicitly labeled `inferred`.
-- **Model Training Scope:** The serialized model bundle (`models/baseline_v1.joblib`) was trained exclusively on synthetic benign 5-minute CloudTrail windows (Days 0–9 of `gen_benign`) and calibrated on synthetic benign validation windows (Days 10–13). Public `flaws.cloud` and Splunk CloudTrail logs were used for evaluation and replay, not model fitting. Transferring the detector to production multi-tenant AWS accounts requires retraining and threshold recalibration on organization-specific telemetry.
-- **In-Memory SOC & Session State vs. Relational SQLite Ledger:** While `audit` and `cost_reports` persist in SQLite (`cg_audit.db`), `SOCStore` alerts/incidents/remediations, `SessionStore` sessions, and `ScenarioSessionManager` runs reside in memory and reset on server restart. SQLite hash-chaining detects partial row tampering but does not prevent full-file replacement by an adversary with host filesystem access.
+- **Synthetic, Author-Written Generator:** The primary training, validation, and test datasets (`gen_benign`, `gen_attacks`, `gen_attacks_full_mimicry`) are **synthetic** traces authored in `backend/ml_engine/pipeline.py`. Precision, recall, F1, PR-AUC, and benign FPR measured on these synthetic benchmarks do not imply equivalent detection accuracy on production multi-tenant AWS accounts.
+- **Unlabelled Public Telemetry & Small Dev Cases:** `Splunk` logs (`7` windows) represent small development test cases, and `flaws.cloud` (`43,847` windows across 3 chunks) lacks per-window ground-truth attack vs. benign labels—therefore only **unlabelled alert rates** are reported (`29.06%` for `OR Ensemble`, `19.06%` for `Z-score`, `16.07%` for `Isolation Forest`). This gap demonstrates that synthetic validation thresholds do not directly transfer to real AWS telemetry without local retraining.
+- **Moto Simulator Fidelity:** ThreatGuard targets the local Moto AWS emulator (`http://127.0.0.1:5000`) by default (`CG_ALLOW_LIVE_SETUP=1` guards live AWS setup; live FinOps mutations remain blocked). Moto omits AWS Organizations SCPs, real CloudTrail delivery latency, `cloudtrail:LookupEvents`, CloudWatch CPU/memory time series, and S3/EBS billing nuances.
+- **Small Identity Cohort:** Controlled datasets simulate `25` synthetic IAM identities (`15` train / `5` validation / `5` test in `identity` split), causing wide user-cluster bootstrap intervals (`5` held-out principals) and limiting generalization across large diverse organizations.
+- **Behavioral Drift:** Identity features (`first_ip`, `first_service_ratio`, `off_hours`, `call_velocity`) drift as teams onboard new developers, CI/CD jobs, and services, necessitating periodic retraining and validation recalibration.
+- **Full-Mimicry Evasion Blind Spot & Defense-in-Depth Mitigation:** When an adversary restricts API activity exclusively to an identity's previously observed services, source IPs, business hours, and baseline call rates, **every** single-window behavioral detector collapses (`0.000` F1 / `0.017–0.025` PR-AUC on single-seed `mimicry`, and `0.006–0.021` F1 across 20 seeds in Phase 5). **ThreatGuard covers this single-window blind spot through structural controls:** deterministic CIS configuration rules (`s3`, `ct`, `sg`) and NetworkX IAM capability graph escalation / `PolicyEvaluator` analysis (`backend/graph/`) detect misconfigurations and multi-hop privilege paths independently of call rate or mimicry timing.
+- **Pricing, FinOps & In-Memory State Boundaries:** FinOps dollar amounts come from `backend/cost/pricing_dataset.json` (not AWS CUR/Cost Explorer invoices). While `audit` and `cost_reports` persist in SQLite (`cg_audit.db`), `SOCStore` alerts/incidents/remediations, `SessionStore`, and `ScenarioSessionManager` reside in process memory and reset on server restart; SQLite hash-chaining detects partial row tampering but cannot prevent full-file replacement under host filesystem compromise.
 
 ---
 
-## 28. Future Improvements
+## 28. Evaluation History (Phases 0-5)
+
+To avoid overclaiming metrics from an early leaky evaluation, the ML pipeline was audited and strengthened step by step on `feature/ml-eval-rigor` before producing `models/baseline_v2.joblib`:
+
+| Phase | Key Audit / Change | Observed Outcome (raw script outputs under `reports/`) |
+| --- | --- | --- |
+| **Phase 0 (Audit)** | Audited legacy `train_eval.py` & `baseline_v1.joblib` | Identified temporal windowing + stateful `hist[p]` leakage across splits and post-attack contamination (`baseline_v1.joblib` easy synthetic IF `F1 = 0.857`, `flaws.cloud` `18.61%`, `reports/ml_rigor_audit.md`). |
+| **Phase 1 (Splits & Hard Attacks)** | Added leakage-free `time` (`freeze_history=True`) & `identity` disjoint splits, `update_on_attack=False`, post-attack tagging, and `hard` synthetic mode | Over 20 seeds, IF F1 dropped from `0.821` (`time x easy`) to `0.442 +/- 0.083` (`time x hard`) and `0.401 +/- 0.073` (`identity x hard`), while Z-score scored `0.843 +/- 0.080` and `0.885 +/- 0.059` (`reports/ml_phase1_comparison.md`). |
+| **Phase 2 (Metrics & CIs)** | Added PR-AUC, ROC-AUC, window & user-cluster bootstrap CIs, detection latency, fleet alert scaling, and PR curves | Quantified wide user-cluster CIs on `5` test users and confirmed standalone IF missed slow-and-low/privesc/evasion hard runs (`6/16` `identity x hard` vs Z-score `12/16`, `reports/ml_phase2_report.md`). |
+| **Phase 3 (Baselines & `hard-v2`)** | Benchmarked Rule baseline, supervised Random Forest upper bound, IF sparsity diagnostics, `OR Ensemble (IF+Z, q=0.995)`, and held-out `hard-v2` | `3–4` of `12` features were constant zero in benign train; RF upper bound reached `0.941` (`time x hard`) vs Rule `0.466`; `OR Ensemble` lifted recall over standalone IF (`reports/ml_phase3_report.md`). |
+| **Phase 4 (Ablations & Evasion)** | Tested feature drops, `1/5/15m` windows, IF hyperparameters, and slow-and-low call scaling | Dropping unguarded `error_ratio` raised `OR Ensemble` F1 (`0.848 -> 0.895` `time x hard`) due to single-call error noise; slow-and-low sweeps quantified recall collapse below `0.25x` intensity (`reports/ml_phase4_report.md`). |
+| **Phase 5 (XAI & `error_ratio` Follow-Up)** | Validated `xai.py` vs `-shap.TreeExplainer`, deletion tests, full-mimicry test, and `min_calls_guard_5` on validation -> `hard-v3` | `xai.py` achieved Spearman `0.678`/`0.764` with TreeSHAP and top-1 deletion drops `0.0785`/`0.0719` vs random `0.0114`/`0.0107`; spotted raw `explain_zscore_sample` bug; selected `min_calls_guard_5` (`OR-Ens` F1 `0.780 -> 0.847` `time` & `0.901 -> 0.935` `identity` on `hard-v3`, `reports/ml_phase5_report.md`). |
+
+---
+
+## 29. Future Improvements
 
 - **Persistent SOC & Session Backends:** Persist `SOCStore` alerts, incidents, remediation tasks, and operator sessions in SQLite or an external database rather than process memory.
 - **Multi-Cloud Posture & Cost Coverage:** Extend graph modeling, policy evaluation, and FinOps catalogs to Microsoft Azure Resource Manager and Google Cloud Platform IAM/Billing.
@@ -1327,7 +1339,7 @@ All routes marked **Required** enforce `@require_auth` (HTTP `401` if unauthenti
 
 ---
 
-## 29. License and Project Attribution
+## 30. License and Project Attribution
 
 Developed as an academic capstone project for the **Bachelor of Technology in Computer Science & Engineering (Artificial Intelligence & Machine Learning)** degree program (Academic Year 2026–2027), evolved from the initial **CloudGuardian** prototype into **ThreatGuard** (`commit 13e9bb8`, November 24, 2026).
 

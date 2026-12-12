@@ -1,12 +1,27 @@
 {
   "zscore": {
     "controlled": {
-      "precision": 0.906,
-      "recall": 1.0,
-      "f1": 0.951,
-      "pr_auc": 0.983,
-      "benign_fpr": 0.0028,
-      "false_alarms_per_hour": 0.028
+      "precision": 0.825,
+      "recall": 0.846,
+      "f1": 0.835,
+      "pr_auc": 0.87,
+      "roc_auc": 0.958,
+      "benign_fpr": 0.0066,
+      "false_alarms_per_hour": 0.066,
+      "benign_windows": 1066,
+      "attack_windows": 39,
+      "post_attack_benign_windows": 265
+    },
+    "controlled_excluding_post_attack": {
+      "precision": 0.825,
+      "recall": 0.846,
+      "f1": 0.835,
+      "pr_auc": 0.875,
+      "roc_auc": 0.956,
+      "benign_fpr": 0.0087,
+      "false_alarms_per_hour": 0.066,
+      "benign_windows": 801,
+      "attack_windows": 39
     },
     "new_real_recall": {
       "splunk_bedrock.json": {
@@ -23,18 +38,33 @@
       }
     },
     "old_real_unlabelled": {
-      "windows": 35538,
-      "alert_rate": 0.1741
+      "windows": 43847,
+      "alert_rate": 0.1906
     }
   },
   "isolation_forest": {
     "controlled": {
-      "precision": 0.889,
-      "recall": 0.828,
-      "f1": 0.857,
-      "pr_auc": 0.903,
-      "benign_fpr": 0.0028,
-      "false_alarms_per_hour": 0.028
+      "precision": 0.654,
+      "recall": 0.436,
+      "f1": 0.523,
+      "pr_auc": 0.561,
+      "roc_auc": 0.928,
+      "benign_fpr": 0.0084,
+      "false_alarms_per_hour": 0.085,
+      "benign_windows": 1066,
+      "attack_windows": 39,
+      "post_attack_benign_windows": 265
+    },
+    "controlled_excluding_post_attack": {
+      "precision": 0.708,
+      "recall": 0.436,
+      "f1": 0.54,
+      "pr_auc": 0.59,
+      "roc_auc": 0.926,
+      "benign_fpr": 0.0087,
+      "false_alarms_per_hour": 0.066,
+      "benign_windows": 801,
+      "attack_windows": 39
     },
     "new_real_recall": {
       "splunk_bedrock.json": {
@@ -51,23 +81,38 @@
       }
     },
     "old_real_unlabelled": {
-      "windows": 35538,
-      "alert_rate": 0.0979
+      "windows": 43847,
+      "alert_rate": 0.1607
     }
   },
   "lof": {
     "controlled": {
-      "precision": 0.5,
-      "recall": 0.69,
-      "f1": 0.58,
-      "pr_auc": 0.732,
-      "benign_fpr": 0.0188,
-      "false_alarms_per_hour": 0.189
+      "precision": 0.604,
+      "recall": 0.821,
+      "f1": 0.696,
+      "pr_auc": 0.862,
+      "roc_auc": 0.963,
+      "benign_fpr": 0.0197,
+      "false_alarms_per_hour": 0.198,
+      "benign_windows": 1066,
+      "attack_windows": 39,
+      "post_attack_benign_windows": 265
+    },
+    "controlled_excluding_post_attack": {
+      "precision": 0.653,
+      "recall": 0.821,
+      "f1": 0.727,
+      "pr_auc": 0.875,
+      "roc_auc": 0.963,
+      "benign_fpr": 0.0212,
+      "false_alarms_per_hour": 0.161,
+      "benign_windows": 801,
+      "attack_windows": 39
     },
     "new_real_recall": {
       "splunk_bedrock.json": {
         "windows": 1,
-        "recall": 0.0
+        "recall": 1.0
       },
       "splunk_s3_public_bucket.json": {
         "windows": 4,
@@ -79,18 +124,33 @@
       }
     },
     "old_real_unlabelled": {
-      "windows": 35538,
-      "alert_rate": 0.8161
+      "windows": 43847,
+      "alert_rate": 0.7947
     }
   },
   "ocsvm": {
     "controlled": {
-      "precision": 0.5,
-      "recall": 1.0,
-      "f1": 0.667,
-      "pr_auc": 1.0,
-      "benign_fpr": 0.0272,
-      "false_alarms_per_hour": 0.274
+      "precision": 0.621,
+      "recall": 0.923,
+      "f1": 0.742,
+      "pr_auc": 0.903,
+      "roc_auc": 0.954,
+      "benign_fpr": 0.0206,
+      "false_alarms_per_hour": 0.208,
+      "benign_windows": 1066,
+      "attack_windows": 39,
+      "post_attack_benign_windows": 265
+    },
+    "controlled_excluding_post_attack": {
+      "precision": 0.692,
+      "recall": 0.923,
+      "f1": 0.791,
+      "pr_auc": 0.907,
+      "roc_auc": 0.954,
+      "benign_fpr": 0.02,
+      "false_alarms_per_hour": 0.151,
+      "benign_windows": 801,
+      "attack_windows": 39
     },
     "new_real_recall": {
       "splunk_bedrock.json": {
@@ -107,8 +167,703 @@
       }
     },
     "old_real_unlabelled": {
-      "windows": 35538,
-      "alert_rate": 0.309
+      "windows": 43847,
+      "alert_rate": 0.3465
+    }
+  },
+  "or_ensemble": {
+    "controlled": {
+      "precision": 0.735,
+      "recall": 0.923,
+      "f1": 0.818,
+      "pr_auc": 0.929,
+      "roc_auc": 0.985,
+      "benign_fpr": 0.0122,
+      "false_alarms_per_hour": 0.123,
+      "benign_windows": 1066,
+      "attack_windows": 39,
+      "post_attack_benign_windows": 265
+    },
+    "controlled_excluding_post_attack": {
+      "precision": 0.766,
+      "recall": 0.923,
+      "f1": 0.837,
+      "pr_auc": 0.931,
+      "roc_auc": 0.984,
+      "benign_fpr": 0.0137,
+      "false_alarms_per_hour": 0.104,
+      "benign_windows": 801,
+      "attack_windows": 39
+    },
+    "new_real_recall": {
+      "splunk_bedrock.json": {
+        "windows": 1,
+        "recall": 1.0
+      },
+      "splunk_s3_public_bucket.json": {
+        "windows": 4,
+        "recall": 1.0
+      },
+      "splunk_security_scanner.json": {
+        "windows": 2,
+        "recall": 1.0
+      }
+    },
+    "old_real_unlabelled": {
+      "windows": 43847,
+      "alert_rate": 0.2906
+    }
+  },
+  "_meta": {
+    "split_mode": "time",
+    "attack_difficulty": "hard",
+    "history_policy": "fit on train only; frozen read-only for val and test",
+    "artifact": "baseline_v2.joblib",
+    "dataset_label": "synthetic hard",
+    "training_data_hash": "b373f63d032b06fc285c67661297ee3de0dd4d41cfb5e2fd96b17478c0ebff7c"
+  },
+  "phase6_matrix": {
+    "time_easy": {
+      "zscore": {
+        "controlled": {
+          "precision": 0.806,
+          "recall": 1.0,
+          "f1": 0.892,
+          "pr_auc": 1.0,
+          "roc_auc": 1.0,
+          "benign_fpr": 0.0066,
+          "false_alarms_per_hour": 0.066,
+          "benign_windows": 1066,
+          "attack_windows": 29,
+          "post_attack_benign_windows": 122
+        },
+        "controlled_excluding_post_attack": {
+          "precision": 0.829,
+          "recall": 1.0,
+          "f1": 0.906,
+          "pr_auc": 1.0,
+          "roc_auc": 1.0,
+          "benign_fpr": 0.0064,
+          "false_alarms_per_hour": 0.057,
+          "benign_windows": 944,
+          "attack_windows": 29
+        }
+      },
+      "isolation_forest": {
+        "controlled": {
+          "precision": 0.75,
+          "recall": 0.931,
+          "f1": 0.831,
+          "pr_auc": 0.972,
+          "roc_auc": 0.999,
+          "benign_fpr": 0.0084,
+          "false_alarms_per_hour": 0.085,
+          "benign_windows": 1066,
+          "attack_windows": 29,
+          "post_attack_benign_windows": 122
+        },
+        "controlled_excluding_post_attack": {
+          "precision": 0.75,
+          "recall": 0.931,
+          "f1": 0.831,
+          "pr_auc": 0.972,
+          "roc_auc": 0.999,
+          "benign_fpr": 0.0095,
+          "false_alarms_per_hour": 0.085,
+          "benign_windows": 944,
+          "attack_windows": 29
+        }
+      },
+      "lof": {
+        "controlled": {
+          "precision": 0.562,
+          "recall": 0.931,
+          "f1": 0.701,
+          "pr_auc": 0.926,
+          "roc_auc": 0.997,
+          "benign_fpr": 0.0197,
+          "false_alarms_per_hour": 0.198,
+          "benign_windows": 1066,
+          "attack_windows": 29,
+          "post_attack_benign_windows": 122
+        },
+        "controlled_excluding_post_attack": {
+          "precision": 0.562,
+          "recall": 0.931,
+          "f1": 0.701,
+          "pr_auc": 0.927,
+          "roc_auc": 0.996,
+          "benign_fpr": 0.0222,
+          "false_alarms_per_hour": 0.198,
+          "benign_windows": 944,
+          "attack_windows": 29
+        }
+      },
+      "ocsvm": {
+        "controlled": {
+          "precision": 0.569,
+          "recall": 1.0,
+          "f1": 0.725,
+          "pr_auc": 1.0,
+          "roc_auc": 1.0,
+          "benign_fpr": 0.0206,
+          "false_alarms_per_hour": 0.208,
+          "benign_windows": 1066,
+          "attack_windows": 29,
+          "post_attack_benign_windows": 122
+        },
+        "controlled_excluding_post_attack": {
+          "precision": 0.604,
+          "recall": 1.0,
+          "f1": 0.753,
+          "pr_auc": 1.0,
+          "roc_auc": 1.0,
+          "benign_fpr": 0.0201,
+          "false_alarms_per_hour": 0.18,
+          "benign_windows": 944,
+          "attack_windows": 29
+        }
+      },
+      "or_ensemble": {
+        "controlled": {
+          "precision": 0.69,
+          "recall": 1.0,
+          "f1": 0.817,
+          "pr_auc": 1.0,
+          "roc_auc": 1.0,
+          "benign_fpr": 0.0122,
+          "false_alarms_per_hour": 0.123,
+          "benign_windows": 1066,
+          "attack_windows": 29,
+          "post_attack_benign_windows": 122
+        },
+        "controlled_excluding_post_attack": {
+          "precision": 0.707,
+          "recall": 1.0,
+          "f1": 0.829,
+          "pr_auc": 1.0,
+          "roc_auc": 1.0,
+          "benign_fpr": 0.0127,
+          "false_alarms_per_hour": 0.113,
+          "benign_windows": 944,
+          "attack_windows": 29
+        }
+      }
+    },
+    "time_hard": {
+      "zscore": {
+        "controlled": {
+          "precision": 0.825,
+          "recall": 0.846,
+          "f1": 0.835,
+          "pr_auc": 0.87,
+          "roc_auc": 0.958,
+          "benign_fpr": 0.0066,
+          "false_alarms_per_hour": 0.066,
+          "benign_windows": 1066,
+          "attack_windows": 39,
+          "post_attack_benign_windows": 265
+        },
+        "controlled_excluding_post_attack": {
+          "precision": 0.825,
+          "recall": 0.846,
+          "f1": 0.835,
+          "pr_auc": 0.875,
+          "roc_auc": 0.956,
+          "benign_fpr": 0.0087,
+          "false_alarms_per_hour": 0.066,
+          "benign_windows": 801,
+          "attack_windows": 39
+        }
+      },
+      "isolation_forest": {
+        "controlled": {
+          "precision": 0.654,
+          "recall": 0.436,
+          "f1": 0.523,
+          "pr_auc": 0.561,
+          "roc_auc": 0.928,
+          "benign_fpr": 0.0084,
+          "false_alarms_per_hour": 0.085,
+          "benign_windows": 1066,
+          "attack_windows": 39,
+          "post_attack_benign_windows": 265
+        },
+        "controlled_excluding_post_attack": {
+          "precision": 0.708,
+          "recall": 0.436,
+          "f1": 0.54,
+          "pr_auc": 0.59,
+          "roc_auc": 0.926,
+          "benign_fpr": 0.0087,
+          "false_alarms_per_hour": 0.066,
+          "benign_windows": 801,
+          "attack_windows": 39
+        }
+      },
+      "lof": {
+        "controlled": {
+          "precision": 0.604,
+          "recall": 0.821,
+          "f1": 0.696,
+          "pr_auc": 0.862,
+          "roc_auc": 0.963,
+          "benign_fpr": 0.0197,
+          "false_alarms_per_hour": 0.198,
+          "benign_windows": 1066,
+          "attack_windows": 39,
+          "post_attack_benign_windows": 265
+        },
+        "controlled_excluding_post_attack": {
+          "precision": 0.653,
+          "recall": 0.821,
+          "f1": 0.727,
+          "pr_auc": 0.875,
+          "roc_auc": 0.963,
+          "benign_fpr": 0.0212,
+          "false_alarms_per_hour": 0.161,
+          "benign_windows": 801,
+          "attack_windows": 39
+        }
+      },
+      "ocsvm": {
+        "controlled": {
+          "precision": 0.621,
+          "recall": 0.923,
+          "f1": 0.742,
+          "pr_auc": 0.903,
+          "roc_auc": 0.954,
+          "benign_fpr": 0.0206,
+          "false_alarms_per_hour": 0.208,
+          "benign_windows": 1066,
+          "attack_windows": 39,
+          "post_attack_benign_windows": 265
+        },
+        "controlled_excluding_post_attack": {
+          "precision": 0.692,
+          "recall": 0.923,
+          "f1": 0.791,
+          "pr_auc": 0.907,
+          "roc_auc": 0.954,
+          "benign_fpr": 0.02,
+          "false_alarms_per_hour": 0.151,
+          "benign_windows": 801,
+          "attack_windows": 39
+        }
+      },
+      "or_ensemble": {
+        "controlled": {
+          "precision": 0.735,
+          "recall": 0.923,
+          "f1": 0.818,
+          "pr_auc": 0.929,
+          "roc_auc": 0.985,
+          "benign_fpr": 0.0122,
+          "false_alarms_per_hour": 0.123,
+          "benign_windows": 1066,
+          "attack_windows": 39,
+          "post_attack_benign_windows": 265
+        },
+        "controlled_excluding_post_attack": {
+          "precision": 0.766,
+          "recall": 0.923,
+          "f1": 0.837,
+          "pr_auc": 0.931,
+          "roc_auc": 0.984,
+          "benign_fpr": 0.0137,
+          "false_alarms_per_hour": 0.104,
+          "benign_windows": 801,
+          "attack_windows": 39
+        }
+      }
+    },
+    "time_mimicry": {
+      "zscore": {
+        "controlled": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "pr_auc": 0.018,
+          "roc_auc": 0.41,
+          "benign_fpr": 0.0066,
+          "false_alarms_per_hour": 0.066,
+          "benign_windows": 1066,
+          "attack_windows": 21
+        }
+      },
+      "isolation_forest": {
+        "controlled": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "pr_auc": 0.016,
+          "roc_auc": 0.395,
+          "benign_fpr": 0.0084,
+          "false_alarms_per_hour": 0.085,
+          "benign_windows": 1066,
+          "attack_windows": 21
+        }
+      },
+      "lof": {
+        "controlled": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "pr_auc": 0.022,
+          "roc_auc": 0.481,
+          "benign_fpr": 0.0197,
+          "false_alarms_per_hour": 0.198,
+          "benign_windows": 1066,
+          "attack_windows": 21
+        }
+      },
+      "ocsvm": {
+        "controlled": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "pr_auc": 0.022,
+          "roc_auc": 0.54,
+          "benign_fpr": 0.0206,
+          "false_alarms_per_hour": 0.208,
+          "benign_windows": 1066,
+          "attack_windows": 21
+        }
+      },
+      "or_ensemble": {
+        "controlled": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "pr_auc": 0.017,
+          "roc_auc": 0.401,
+          "benign_fpr": 0.0122,
+          "false_alarms_per_hour": 0.123,
+          "benign_windows": 1066,
+          "attack_windows": 21
+        }
+      }
+    },
+    "identity_easy": {
+      "zscore": {
+        "controlled": {
+          "precision": 0.964,
+          "recall": 1.0,
+          "f1": 0.982,
+          "pr_auc": 1.0,
+          "roc_auc": 1.0,
+          "benign_fpr": 0.0016,
+          "false_alarms_per_hour": 0.002,
+          "benign_windows": 610,
+          "attack_windows": 27,
+          "post_attack_benign_windows": 71
+        },
+        "controlled_excluding_post_attack": {
+          "precision": 0.964,
+          "recall": 1.0,
+          "f1": 0.982,
+          "pr_auc": 1.0,
+          "roc_auc": 1.0,
+          "benign_fpr": 0.0019,
+          "false_alarms_per_hour": 0.002,
+          "benign_windows": 539,
+          "attack_windows": 27
+        }
+      },
+      "isolation_forest": {
+        "controlled": {
+          "precision": 0.92,
+          "recall": 0.852,
+          "f1": 0.885,
+          "pr_auc": 0.938,
+          "roc_auc": 0.995,
+          "benign_fpr": 0.0033,
+          "false_alarms_per_hour": 0.005,
+          "benign_windows": 610,
+          "attack_windows": 27,
+          "post_attack_benign_windows": 71
+        },
+        "controlled_excluding_post_attack": {
+          "precision": 0.92,
+          "recall": 0.852,
+          "f1": 0.885,
+          "pr_auc": 0.938,
+          "roc_auc": 0.995,
+          "benign_fpr": 0.0037,
+          "false_alarms_per_hour": 0.005,
+          "benign_windows": 539,
+          "attack_windows": 27
+        }
+      },
+      "lof": {
+        "controlled": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "pr_auc": 0.45,
+          "roc_auc": 0.971,
+          "benign_fpr": 0.0049,
+          "false_alarms_per_hour": 0.007,
+          "benign_windows": 610,
+          "attack_windows": 27,
+          "post_attack_benign_windows": 71
+        },
+        "controlled_excluding_post_attack": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "pr_auc": 0.476,
+          "roc_auc": 0.97,
+          "benign_fpr": 0.0037,
+          "false_alarms_per_hour": 0.005,
+          "benign_windows": 539,
+          "attack_windows": 27
+        }
+      },
+      "ocsvm": {
+        "controlled": {
+          "precision": 0.771,
+          "recall": 1.0,
+          "f1": 0.871,
+          "pr_auc": 1.0,
+          "roc_auc": 1.0,
+          "benign_fpr": 0.0131,
+          "false_alarms_per_hour": 0.018,
+          "benign_windows": 610,
+          "attack_windows": 27,
+          "post_attack_benign_windows": 71
+        },
+        "controlled_excluding_post_attack": {
+          "precision": 0.771,
+          "recall": 1.0,
+          "f1": 0.871,
+          "pr_auc": 1.0,
+          "roc_auc": 1.0,
+          "benign_fpr": 0.0148,
+          "false_alarms_per_hour": 0.018,
+          "benign_windows": 539,
+          "attack_windows": 27
+        }
+      },
+      "or_ensemble": {
+        "controlled": {
+          "precision": 0.964,
+          "recall": 1.0,
+          "f1": 0.982,
+          "pr_auc": 1.0,
+          "roc_auc": 1.0,
+          "benign_fpr": 0.0016,
+          "false_alarms_per_hour": 0.002,
+          "benign_windows": 610,
+          "attack_windows": 27,
+          "post_attack_benign_windows": 71
+        },
+        "controlled_excluding_post_attack": {
+          "precision": 0.964,
+          "recall": 1.0,
+          "f1": 0.982,
+          "pr_auc": 1.0,
+          "roc_auc": 1.0,
+          "benign_fpr": 0.0019,
+          "false_alarms_per_hour": 0.002,
+          "benign_windows": 539,
+          "attack_windows": 27
+        }
+      }
+    },
+    "identity_hard": {
+      "zscore": {
+        "controlled": {
+          "precision": 0.968,
+          "recall": 0.769,
+          "f1": 0.857,
+          "pr_auc": 0.81,
+          "roc_auc": 0.907,
+          "benign_fpr": 0.0016,
+          "false_alarms_per_hour": 0.002,
+          "benign_windows": 608,
+          "attack_windows": 39,
+          "post_attack_benign_windows": 129
+        },
+        "controlled_excluding_post_attack": {
+          "precision": 0.968,
+          "recall": 0.769,
+          "f1": 0.857,
+          "pr_auc": 0.815,
+          "roc_auc": 0.905,
+          "benign_fpr": 0.0021,
+          "false_alarms_per_hour": 0.002,
+          "benign_windows": 479,
+          "attack_windows": 39
+        }
+      },
+      "isolation_forest": {
+        "controlled": {
+          "precision": 0.857,
+          "recall": 0.308,
+          "f1": 0.453,
+          "pr_auc": 0.523,
+          "roc_auc": 0.841,
+          "benign_fpr": 0.0033,
+          "false_alarms_per_hour": 0.005,
+          "benign_windows": 608,
+          "attack_windows": 39,
+          "post_attack_benign_windows": 129
+        },
+        "controlled_excluding_post_attack": {
+          "precision": 0.857,
+          "recall": 0.308,
+          "f1": 0.453,
+          "pr_auc": 0.54,
+          "roc_auc": 0.834,
+          "benign_fpr": 0.0042,
+          "false_alarms_per_hour": 0.005,
+          "benign_windows": 479,
+          "attack_windows": 39
+        }
+      },
+      "lof": {
+        "controlled": {
+          "precision": 0.571,
+          "recall": 0.103,
+          "f1": 0.174,
+          "pr_auc": 0.439,
+          "roc_auc": 0.875,
+          "benign_fpr": 0.0049,
+          "false_alarms_per_hour": 0.007,
+          "benign_windows": 608,
+          "attack_windows": 39,
+          "post_attack_benign_windows": 129
+        },
+        "controlled_excluding_post_attack": {
+          "precision": 0.667,
+          "recall": 0.103,
+          "f1": 0.178,
+          "pr_auc": 0.465,
+          "roc_auc": 0.869,
+          "benign_fpr": 0.0042,
+          "false_alarms_per_hour": 0.005,
+          "benign_windows": 479,
+          "attack_windows": 39
+        }
+      },
+      "ocsvm": {
+        "controlled": {
+          "precision": 0.789,
+          "recall": 0.769,
+          "f1": 0.779,
+          "pr_auc": 0.778,
+          "roc_auc": 0.9,
+          "benign_fpr": 0.0132,
+          "false_alarms_per_hour": 0.018,
+          "benign_windows": 608,
+          "attack_windows": 39,
+          "post_attack_benign_windows": 129
+        },
+        "controlled_excluding_post_attack": {
+          "precision": 0.833,
+          "recall": 0.769,
+          "f1": 0.8,
+          "pr_auc": 0.798,
+          "roc_auc": 0.9,
+          "benign_fpr": 0.0125,
+          "false_alarms_per_hour": 0.014,
+          "benign_windows": 479,
+          "attack_windows": 39
+        }
+      },
+      "or_ensemble": {
+        "controlled": {
+          "precision": 0.971,
+          "recall": 0.872,
+          "f1": 0.919,
+          "pr_auc": 0.892,
+          "roc_auc": 0.952,
+          "benign_fpr": 0.0016,
+          "false_alarms_per_hour": 0.002,
+          "benign_windows": 608,
+          "attack_windows": 39,
+          "post_attack_benign_windows": 129
+        },
+        "controlled_excluding_post_attack": {
+          "precision": 0.971,
+          "recall": 0.872,
+          "f1": 0.919,
+          "pr_auc": 0.895,
+          "roc_auc": 0.949,
+          "benign_fpr": 0.0021,
+          "false_alarms_per_hour": 0.002,
+          "benign_windows": 479,
+          "attack_windows": 39
+        }
+      }
+    },
+    "identity_mimicry": {
+      "zscore": {
+        "controlled": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "pr_auc": 0.024,
+          "roc_auc": 0.349,
+          "benign_fpr": 0.0016,
+          "false_alarms_per_hour": 0.002,
+          "benign_windows": 610,
+          "attack_windows": 19
+        }
+      },
+      "isolation_forest": {
+        "controlled": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "pr_auc": 0.025,
+          "roc_auc": 0.392,
+          "benign_fpr": 0.0033,
+          "false_alarms_per_hour": 0.005,
+          "benign_windows": 610,
+          "attack_windows": 19
+        }
+      },
+      "lof": {
+        "controlled": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "pr_auc": 0.052,
+          "roc_auc": 0.492,
+          "benign_fpr": 0.0049,
+          "false_alarms_per_hour": 0.007,
+          "benign_windows": 610,
+          "attack_windows": 19
+        }
+      },
+      "ocsvm": {
+        "controlled": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "pr_auc": 0.025,
+          "roc_auc": 0.396,
+          "benign_fpr": 0.0131,
+          "false_alarms_per_hour": 0.018,
+          "benign_windows": 610,
+          "attack_windows": 19
+        }
+      },
+      "or_ensemble": {
+        "controlled": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "pr_auc": 0.025,
+          "roc_auc": 0.39,
+          "benign_fpr": 0.0016,
+          "false_alarms_per_hour": 0.002,
+          "benign_windows": 610,
+          "attack_windows": 19
+        }
+      }
     }
   }
 }

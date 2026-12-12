@@ -166,3 +166,54 @@ def test_alert_lifecycle_and_deduplication(store):
     assert len(store.list_alerts()) == initial_count
     assert len(alert2.timeline) >= 2
     assert "deduplicated" in alert2.timeline[-1]["event"].lower()
+
+
+def test_ensemble_alert_records_triggered_detector_and_explanation(store):
+    """Verify ML alerts record triggered_by (isolation_forest / zscore / both) and unified explanation."""
+    for trig, method in (
+        ("isolation_forest", "tree_path"),
+        ("zscore", "zscore_standardized"),
+        ("both", "unified_tree_path_and_zscore"),
+    ):
+        suppressed = store.create_alert(
+            title=f"Suppressed Ensemble {trig}",
+            severity=AlertSeverity.HIGH,
+            affected_resource=f"iam/user/test-{trig}-sup",
+            detection_source="ML Anomaly Detector (OR Ensemble)",
+            rule_ref="ML Anomaly",
+            ml_anomaly_score=1.0,
+            triggered_by=trig,
+            ml_explanation={"threshold": 1.0, "triggered_by": trig, "explanation_method": method},
+        )
+        assert suppressed is None
+
+        created = store.create_alert(
+            title=f"Active Ensemble {trig}",
+            severity=AlertSeverity.HIGH,
+            affected_resource=f"iam/user/test-{trig}",
+            detection_source="ML Anomaly Detector (OR Ensemble)",
+            rule_ref="ML Anomaly",
+            ml_anomaly_score=1.35,
+            triggered_by=trig,
+            ml_explanation={
+                "threshold": 1.0,
+                "triggered_by": trig,
+                "explanation_method": method,
+                "top_features": [{"name": "High Error Ratio", "weight": 0.55, "description": "High Error Ratio: 80%"}],
+            },
+        )
+        assert created is not None
+        assert created.triggered_by == trig
+        assert created.ml_explanation["triggered_by"] == trig
+        assert created.ml_explanation["explanation_method"] == method
+
+    # Seeded ALT-0004 must also carry triggered_by and unified explanation from baseline_v2.
+    alt4 = store.get_alert("ALT-0004")
+    assert alt4 is not None
+    assert alt4.triggered_by in ("isolation_forest", "zscore", "both")
+    assert alt4.ml_explanation["triggered_by"] == alt4.triggered_by
+    assert alt4.ml_explanation["explanation_method"] in (
+        "tree_path",
+        "zscore_standardized",
+        "unified_tree_path_and_zscore",
+    )

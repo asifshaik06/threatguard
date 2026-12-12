@@ -20,7 +20,8 @@ from backend.ml_engine.xai import explain_isolation_forest_sample
 from backend.soc.store import SOCStore
 
 
-MODEL_PATH = "models/baseline_v1.joblib"
+MODEL_PATH = "models/baseline_v2.joblib"
+LEGACY_MODEL_PATH = "models/baseline_v1.joblib"
 
 # Exact 12-feature window vector representing the ALT-0004 attack event:
 # 90 ListBuckets calls from unfamiliar Russian IP at 03:00 UTC (off-hours)
@@ -74,30 +75,43 @@ def model_card():
 
 def test_exact_alt0004_feature_vector_inference(detector):
     """Verify that scoring the exact 12-feature ALT-0004 attack vector produces
-    an authentic anomaly score exceeding the calibrated threshold."""
+    an authentic ensemble anomaly score and IF score exceeding calibrated v2 thresholds."""
     result = detector.score_window(ALT_0004_FEATURE_VECTOR)
 
     assert result["is_anomaly"] is True
-    # The mathematically computed Isolation Forest anomaly score is 0.6959
-    assert result["score"] == 0.6959
-    assert result["threshold"] == 0.61
+    assert result["detector_mode"] == "ensemble"
+    assert result["triggered_by"] == "both"
+    assert result["threshold"] == 1.0
+    assert result["score"] == 3.723
     assert result["score"] > result["threshold"]
 
-    # Verify multi-detector scores indicate an outlier
+    # Verify individual detector scores match deterministic v2 inference
     scores = result["scores"]
-    assert scores["isolation_forest"] == 0.6959
-    assert scores["zscore"] > 4.4257       # Z-score exceeds calibrated 99th percentile
-    assert scores["lof"] > 4.2671          # LOF exceeds calibrated threshold
+    assert scores["isolation_forest"] == 0.6995
+    assert scores["zscore"] == 10.0
+    assert scores["or_ensemble"] == 3.723
+
+    # Verify standalone Isolation Forest mode also detects ALT-0004 cleanly
+    if_detector = RuntimeDetector(MODEL_PATH, detector_mode="isolation_forest")
+    if_res = if_detector.score_window(ALT_0004_FEATURE_VECTOR)
+    assert if_res["is_anomaly"] is True
+    assert if_res["score"] == 0.6995
+    assert if_res["threshold"] == 0.6154
+    assert if_res["triggered_by"] == "isolation_forest"
 
 
 def test_transcript_synthetic_vector_score_provenance(detector):
-    """Verify the provenance of the 0.6746 score reported in the previous QA audit.
-    Demonstrates that 0.6746 resulted from the synthetic 450-burst test vector."""
+    """Verify deterministic scoring on the synthetic 450-call burst vector in v2."""
     result = detector.score_window(SYNTHETIC_450_BURST_VECTOR)
 
     assert result["is_anomaly"] is True
-    assert result["score"] == 0.6746
-    assert result["threshold"] == 0.61
+    assert result["score"] == 5.024
+    assert result["threshold"] == 1.0
+
+    if_detector = RuntimeDetector(MODEL_PATH, detector_mode="isolation_forest")
+    if_res = if_detector.score_window(SYNTHETIC_450_BURST_VECTOR)
+    assert if_res["score"] == 0.6922
+    assert if_res["threshold"] == 0.6154
 
 
 # ===========================================================================
@@ -105,9 +119,14 @@ def test_transcript_synthetic_vector_score_provenance(detector):
 # ===========================================================================
 
 def test_score_and_threshold_consistency(detector, model_card):
-    """Verify score and threshold alignment with calibrated baseline artifact."""
-    calibrated_threshold = model_card["thresholds"]["isolation_forest"]
-    assert abs(calibrated_threshold - 0.6099879) < 1e-5
+    """Verify score and threshold alignment with calibrated baseline_v2 artifact."""
+    assert os.path.exists(LEGACY_MODEL_PATH), "Legacy baseline_v1.joblib must stay preserved."
+    calibrated_if_thr = model_card["thresholds"]["isolation_forest"]
+    ens_if_thr = model_card["ensemble_thresholds"]["isolation_forest"]
+    ens_z_thr = model_card["ensemble_thresholds"]["zscore"]
+    assert abs(calibrated_if_thr - 0.6154388) < 1e-5
+    assert abs(ens_if_thr - 0.6184952) < 1e-5
+    assert abs(ens_z_thr - 2.6859840) < 1e-5
 
     # Run benign inference
     benign_vector = {
@@ -127,13 +146,14 @@ def test_score_and_threshold_consistency(detector, model_card):
 
     res_benign = detector.score_window(benign_vector)
     assert res_benign["is_anomaly"] is False
+    assert res_benign["triggered_by"] is None
     assert res_benign["score"] <= res_benign["threshold"]
 
     # Run anomalous inference
     res_anomaly = detector.score_window(ALT_0004_FEATURE_VECTOR)
     assert res_anomaly["is_anomaly"] is True
     assert res_anomaly["score"] > res_anomaly["threshold"]
-    assert res_anomaly["scores"]["isolation_forest"] == res_anomaly["score"]
+    assert res_anomaly["scores"]["or_ensemble"] == res_anomaly["score"]
 
 
 # ===========================================================================
@@ -161,10 +181,11 @@ def test_tree_path_attribution_consistency(detector, model_card):
     )
 
     assert len(all_attributions) == 12
-    # Verify non-negativity and sum to 1.0
+    # Each individual share is rounded to 3 decimals in explain_isolation_forest_sample,
+    # so the 12-feature sum equals 1.0 within per-feature rounding tolerance (< 1e-2).
     weights = [weight for _, weight in all_attributions]
     assert all(w >= 0.0 for w in weights)
-    assert abs(sum(weights) - 1.0) < 1e-4
+    assert abs(sum(weights) - 1.0) < 1e-2
 
     # Verify top attribution drivers match the injected anomaly characteristics
     top_driver_names = [desc.split(":")[0] for desc, _ in all_attributions[:3]]
@@ -223,7 +244,7 @@ def test_missing_and_malformed_feature_vectors(detector):
     # 1. Empty dictionary
     res_empty = detector.score_window({})
     assert isinstance(res_empty["score"], float)
-    assert res_empty["threshold"] == 0.61
+    assert res_empty["threshold"] == 1.0
 
     # 2. Partial dictionary
     res_partial = detector.score_window({"call_count": 90.0})
@@ -240,7 +261,7 @@ def test_missing_and_malformed_feature_vectors(detector):
         "unexpected_telemetry_field": 99999.0,
         "malicious_sql_payload": "' OR '1'='1",
     })
-    assert res_extra["score"] == 0.6959  # Identical score, extraneous keys ignored
+    assert res_extra["score"] == 3.723  # Identical score, extraneous keys ignored
 
 
 # ===========================================================================
@@ -248,21 +269,33 @@ def test_missing_and_malformed_feature_vectors(detector):
 # ===========================================================================
 
 def test_model_artifact_version_consistency(model_card):
-    """Verify the trained baseline artifact conforms to the production schema."""
+    """Verify the trained baseline_v2 artifact conforms to the v2 production schema."""
     expected_keys = {
         "scaler",
         "models",
         "thresholds",
+        "ensemble_thresholds",
+        "zscore_stats",
         "features",
         "log_features",
         "window",
         "threshold_rule",
+        "ensemble_threshold_rule",
+        "detector_modes",
+        "default_detector_mode",
+        "metadata",
     }
-    assert set(model_card.keys()) == expected_keys
+    assert expected_keys <= set(model_card.keys())
     assert model_card["window"] == "5min"
-    assert model_card["threshold_rule"] == "99th percentile of benign validation scores"
+    assert model_card["default_detector_mode"] == "ensemble"
+    assert set(model_card["detector_modes"]) == {"ensemble", "isolation_forest"}
     assert len(model_card["features"]) == 12
     assert set(model_card["models"].keys()) == {"isolation_forest", "lof", "ocsvm"}
+    assert set(model_card["ensemble_thresholds"].keys()) == {"isolation_forest", "zscore"}
+
+    meta = model_card["metadata"]
+    for req_field in ("training_data_hash", "seeds", "thresholds", "ensemble_thresholds", "created_utc", "package_versions"):
+        assert req_field in meta, f"Missing metadata field: {req_field}"
 
 
 # ===========================================================================

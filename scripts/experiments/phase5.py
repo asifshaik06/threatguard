@@ -24,7 +24,9 @@ from backend.ml_engine.pipeline import (
     FEATURES,
     LOG_FEATURES,
     START,
+    apply_min_calls_error_guard,
     gen_attacks,
+    gen_attacks_full_mimicry,
     gen_benign,
     windows,
 )
@@ -438,65 +440,8 @@ def run_xai_validation(seeds: int = 20, n_boot: int = 1000) -> Dict[str, Any]:
 
 
 # ============================================================================
-# 5. Full-Mimicry Stress Test
+# 5. Full-Mimicry Stress Test (uses shared `gen_attacks_full_mimicry` in pipeline.py)
 # ============================================================================
-def gen_attacks_full_mimicry(
-    benign_df: pd.DataFrame,
-    seed: int = 8888,
-    target_users: Optional[List[str]] = None,
-    min_day: int = 14,
-    days: int = 21,
-) -> pd.DataFrame:
-    """
-    Generate full-mimicry attacks where the adversary strictly uses ONLY services,
-    IPs, business hours, and call counts already observed in each target user's
-    benign baseline (no unseen services, no new IPs, no off-hours, no bursts).
-    """
-    rng = np.random.default_rng(seed)
-    pre_att = benign_df[benign_df["time"] < START + pd.Timedelta(days=min_day)]
-    users_pool = target_users or sorted(pre_att["principal"].unique().tolist())
-
-    rows = []
-    for i in range(16):
-        user = users_pool[int(rng.integers(0, len(users_pool)))]
-        u_df = pre_att[pre_att["principal"] == user]
-        if u_df.empty:
-            u_df = benign_df[benign_df["principal"] == user]
-
-        seen_services = sorted(u_df["service"].unique().tolist())
-        seen_ips = sorted(u_df["ip"].unique().tolist())
-        seen_hours = sorted(u_df["time"].dt.hour.unique().tolist())
-        # Match median call count per 5-minute window of this user's benign baseline.
-        u_win_counts = u_df.groupby(u_df["time"].dt.floor("5min")).size()
-        n_calls = int(np.median(u_win_counts)) if len(u_win_counts) > 0 else 4
-        n_calls = max(2, min(8, n_calls))
-
-        hour = seen_hours[int(rng.integers(0, len(seen_hours)))]
-        ip = seen_ips[int(rng.integers(0, len(seen_ips)))]
-        t0 = START + pd.Timedelta(
-            days=int(rng.integers(min_day, days)),
-            hours=hour,
-            minutes=int(rng.integers(0, 50)),
-        )
-        # Emit benign-looking read/invoke events purely within the user's seen services.
-        for _ in range(n_calls):
-            svc = seen_services[int(rng.integers(0, len(seen_services)))]
-            ev = EVENTS[svc][int(rng.integers(0, len(EVENTS[svc])))]
-            rows.append(
-                (
-                    t0 + pd.Timedelta(seconds=int(rng.integers(0, 240))),
-                    user,
-                    ev,
-                    svc,
-                    ip,
-                    int(rng.random() < 0.03),
-                    f"synthetic_attack:mimicry:{i:02d}",
-                    1,
-                )
-            )
-    return pd.DataFrame(rows, columns=COLS)
-
-
 def run_full_mimicry_stress_test(seeds: int = 20) -> Dict[str, Any]:
     """Evaluate IF, Z-score, OCSVM, OR-ensemble, and RuleBaseline under full mimicry."""
     out: Dict[str, Any] = {}
@@ -587,10 +532,7 @@ def _apply_error_variant(df: pd.DataFrame, variant: str) -> pd.DataFrame:
     if variant == "baseline_error_ratio":
         return out
     if variant == "min_calls_guard_5":
-        out["error_ratio"] = np.where(
-            out["call_count"] >= 5, out["error_ratio"], 0.0
-        )
-        return out
+        return apply_min_calls_error_guard(out)
     if variant == "error_count_log":
         # Replace error_ratio with log1p(error_count) = log1p(round(error_ratio * call_count)).
         err_cnt = np.round(out["error_ratio"].to_numpy(float) * out["call_count"].to_numpy(float))
