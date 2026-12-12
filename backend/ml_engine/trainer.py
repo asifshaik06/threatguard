@@ -39,7 +39,11 @@ import pandas as pd
 
 # Unsupervised scikit-learn anomaly detection algorithms and standardization scaler.
 from sklearn.ensemble import IsolationForest
-from sklearn.metrics import average_precision_score, precision_recall_fscore_support
+from sklearn.metrics import (
+    average_precision_score,
+    precision_recall_fscore_support,
+    roc_auc_score,
+)
 from sklearn.neighbors import LocalOutlierFactor
 from sklearn.preprocessing import StandardScaler
 from sklearn.svm import OneClassSVM
@@ -311,6 +315,82 @@ def prepare_controlled_splits(
     return train_benign, val_benign, test_benign, test_attacks
 
 
+def prepare_validation_with_attacks(
+    benign_seed: int = 0,
+    val_attack_seed: int = 501,
+    days: int = 21,
+    users: int = 25,
+    split_mode: str = "time",
+    attack_difficulty: str = "easy",
+    train_history: Optional[Dict[str, Dict[str, Any]]] = None,
+    meta: Optional[Dict[str, Any]] = None,
+) -> Tuple[pd.DataFrame, pd.DataFrame]:
+    """
+    Build a leakage-free validation set containing both benign and attack windows
+    for validation PR-curve threshold selection (never touches test data or train_history).
+    """
+    raw_benign = gen_benign(days=days, users=users, seed=benign_seed)
+    known_ips = dict(zip(raw_benign["principal"], raw_benign["ip"]))
+
+    if split_mode == "time":
+        raw_val_ben = raw_benign[
+            (raw_benign["time"] >= TRAIN_END) & (raw_benign["time"] < VAL_END)
+        ]
+        raw_val_att = gen_attacks(
+            seed=val_attack_seed,
+            days=14,
+            users=users,
+            difficulty=attack_difficulty,
+            min_day=10,
+            max_day=14,
+            known_ips=known_ips,
+        )
+        raw_val_att = raw_val_att[
+            (raw_val_att["time"] >= TRAIN_END) & (raw_val_att["time"] < VAL_END)
+        ]
+        raw_val = pd.concat([raw_val_ben, raw_val_att]).sort_values("time")
+        val_all = windows(
+            raw_val,
+            initial_history=train_history,
+            freeze_history=True,
+            update_on_attack=False,
+        )
+        return val_all[val_all.label == 0].copy(), val_all[val_all.label == 1].copy()
+
+    if split_mode == "identity":
+        val_users = (meta or {}).get("val_users")
+        if not val_users:
+            all_users = sorted(raw_benign["principal"].unique().tolist())
+            rng = np.random.default_rng(benign_seed)
+            perm = list(rng.permutation(all_users))
+            n_val = max(1, round(len(perm) * 0.2))
+            n_test = max(1, round(len(perm) * 0.2))
+            n_train = max(1, len(perm) - n_val - n_test)
+            val_users = sorted(perm[n_train : n_train + n_val])
+        n_att = max(1, len(val_users) - max(1, len(val_users) // 3))
+        val_attacked = sorted(val_users[:n_att])
+        raw_val_ben = raw_benign[raw_benign["principal"].isin(val_users)]
+        raw_val_att = gen_attacks(
+            seed=val_attack_seed,
+            days=days,
+            users=users,
+            target_users=val_attacked,
+            difficulty=attack_difficulty,
+            min_day=14,
+            known_ips=known_ips,
+        )
+        raw_val = pd.concat([raw_val_ben, raw_val_att]).sort_values("time")
+        val_all = windows(
+            raw_val,
+            initial_history=None,
+            freeze_history=False,
+            update_on_attack=False,
+        )
+        return val_all[val_all.label == 0].copy(), val_all[val_all.label == 1].copy()
+
+    raise ValueError(f"Validation attack generation only supports 'time' or 'identity', got '{split_mode}'.")
+
+
 def discover_cloudtrail_files(
     folder: str,
     limit: Optional[int] = None,
@@ -499,11 +579,13 @@ def _compute_binary_metrics(
         zero_division=0,
     )
     ben_pred = classify_scores(s_ben, tau)
+    roc = float(roc_auc_score(y_true, combined_scores)) if len(np.unique(y_true)) == 2 else 0.0
     return dict(
         precision=round(float(precision), 3),
         recall=round(float(recall), 3),
         f1=round(float(f1), 3),
         pr_auc=round(float(average_precision_score(y_true, combined_scores)), 3),
+        roc_auc=round(roc, 3),
         benign_fpr=round(float(ben_pred.mean()), 4) if len(s_ben) else 0.0,
         false_alarms_per_hour=round(float(ben_pred.sum() / duration_hours), 3),
         benign_windows=int(len(s_ben)),

@@ -362,6 +362,7 @@ def gen_attacks(
     target_users: Optional[List[str]] = None,
     difficulty: str = "easy",
     min_day: int = 14,
+    max_day: Optional[int] = None,
     known_ips: Optional[Dict[str, str]] = None,
 ) -> pd.DataFrame:
     """
@@ -381,14 +382,17 @@ def gen_attacks(
         target_users: Optional restricted list of principals to attack (e.g., identity holdout).
         difficulty: `"easy"` (original burst generator) or `"hard"` (stealthier mixed generator).
         min_day: Earliest day offset for attack injection (default: 14).
+        max_day: Exclusive upper day offset (defaults to `days`).
         known_ips: Optional mapping from principal name to their known benign IP.
 
     Returns:
-        DataFrame of labelled attack events (`label=1`).
+        DataFrame of labelled attack events (`label=1`) with `source` formatted as
+        `"synthetic_attack:<kind>:<run_index>"`.
     """
     if difficulty not in ("easy", "hard"):
         raise ValueError(f"Unsupported attack difficulty: {difficulty}")
 
+    end_day = days if max_day is None else max_day
     rng = np.random.default_rng(seed)
     rows = []
     off_hours_pool = [0, 1, 2, 3, 4, 5, 6, 7, 18, 19, 20, 21, 22, 23]
@@ -403,7 +407,7 @@ def gen_attacks(
 
         if difficulty == "easy":
             t0 = START + pd.Timedelta(
-                days=int(rng.integers(min_day, days)),
+                days=int(rng.integers(min_day, end_day)),
                 hours=3,
                 minutes=int(rng.integers(0, 50)),
             )
@@ -453,7 +457,7 @@ def gen_attacks(
                 else off_hours_pool[int(rng.integers(0, len(off_hours_pool)))]
             )
             t0 = START + pd.Timedelta(
-                days=int(rng.integers(min_day, days)),
+                days=int(rng.integers(min_day, end_day)),
                 hours=hour,
                 minutes=int(rng.integers(0, 50)),
             )
@@ -517,7 +521,7 @@ def gen_attacks(
                     s,
                     ip,
                     int(rng.random() < errp),
-                    "synthetic_attack",
+                    f"synthetic_attack:{kind}:{i:02d}",
                     1,
                 )
             )

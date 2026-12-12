@@ -1,0 +1,3382 @@
+{
+  "seeds": 20,
+  "n_boot": 1000,
+  "combos": {
+    "time_easy": {
+      "split_mode": "time",
+      "attack_mode": "easy",
+      "dataset_label": "synthetic easy",
+      "pr_curve_png": "docs/pr_curve_time_easy.png",
+      "counts": {
+        "train": 1632,
+        "val_benign": 406,
+        "val_attacks": 29,
+        "test_benign": 1066,
+        "test_attacks": 29
+      },
+      "single_seed": {
+        "isolation_forest": {
+          "threshold_p99": 0.611783,
+          "point": {
+            "precision": 0.8235,
+            "recall": 0.9655,
+            "f1": 0.8889,
+            "pr_auc": 0.9828,
+            "roc_auc": 0.9995,
+            "benign_fpr": 0.0056
+          },
+          "window_bootstrap_ci95": {
+            "precision": {
+              "mean": 0.8193,
+              "ci95": [
+                0.6786,
+                0.9429
+              ]
+            },
+            "recall": {
+              "mean": 0.9645,
+              "ci95": [
+                0.8889,
+                1.0
+              ]
+            },
+            "f1": {
+              "mean": 0.8843,
+              "ci95": [
+                0.7925,
+                0.96
+              ]
+            },
+            "pr_auc": {
+              "mean": 0.9826,
+              "ci95": [
+                0.9498,
+                1.0
+              ]
+            },
+            "roc_auc": {
+              "mean": 0.9994,
+              "ci95": [
+                0.9984,
+                1.0
+              ]
+            },
+            "benign_fpr": {
+              "mean": 0.0057,
+              "ci95": [
+                0.0019,
+                0.0103
+              ]
+            },
+            "valid_bootstraps": 1000
+          },
+          "user_cluster_bootstrap_ci95": null,
+          "per_kind_and_latency": {
+            "per_kind_recall": {
+              "evasion": {
+                "windows": 7,
+                "recall": 0.8571
+              },
+              "exfil": {
+                "windows": 8,
+                "recall": 1.0
+              },
+              "privesc": {
+                "windows": 7,
+                "recall": 1.0
+              },
+              "recon": {
+                "windows": 7,
+                "recall": 1.0
+              }
+            },
+            "runs_total": 16,
+            "runs_detected": 16,
+            "run_detection_rate": 1.0,
+            "latency_median_windows": 0.0,
+            "latency_p90_windows": 0.0
+          },
+          "expected_false_alerts_per_day": {
+            "n_identities_measured": 25,
+            "active_days_measured": 5,
+            "windows_per_identity_per_day": 8.528,
+            "fleet": {
+              "25": 1.2,
+              "100": 4.8,
+              "1000": 48.0
+            }
+          },
+          "val_pr_candidates_on_test": {
+            "val_p99": {
+              "precision": 0.8235294117647058,
+              "recall": 0.9655172413793104,
+              "f1": 0.8888888888888888,
+              "pr_auc": 0.9827734442072009,
+              "roc_auc": 0.9994500873390697,
+              "benign_fpr": 0.005628517823639775,
+              "threshold": 0.611783
+            },
+            "val_max_f1": {
+              "precision": 0.9310344827586207,
+              "recall": 0.9310344827586207,
+              "f1": 0.9310344827586207,
+              "pr_auc": 0.9827734442072009,
+              "roc_auc": 0.9994500873390697,
+              "benign_fpr": 0.001876172607879925,
+              "threshold": 0.618617
+            },
+            "val_prec90": {
+              "precision": 0.9310344827586207,
+              "recall": 0.9310344827586207,
+              "f1": 0.9310344827586207,
+              "pr_auc": 0.9827734442072009,
+              "roc_auc": 0.9994500873390697,
+              "benign_fpr": 0.001876172607879925,
+              "threshold": 0.618617
+            }
+          }
+        },
+        "zscore": {
+          "threshold_p99": 4.425703,
+          "point": {
+            "precision": 0.9062,
+            "recall": 1.0,
+            "f1": 0.9508,
+            "pr_auc": 1.0,
+            "roc_auc": 1.0,
+            "benign_fpr": 0.0028
+          },
+          "window_bootstrap_ci95": {
+            "precision": {
+              "mean": 0.904,
+              "ci95": [
+                0.7931,
+                1.0
+              ]
+            },
+            "recall": {
+              "mean": 1.0,
+              "ci95": [
+                1.0,
+                1.0
+              ]
+            },
+            "f1": {
+              "mean": 0.9488,
+              "ci95": [
+                0.8846,
+                1.0
+              ]
+            },
+            "pr_auc": {
+              "mean": 1.0,
+              "ci95": [
+                1.0,
+                1.0
+              ]
+            },
+            "roc_auc": {
+              "mean": 1.0,
+              "ci95": [
+                1.0,
+                1.0
+              ]
+            },
+            "benign_fpr": {
+              "mean": 0.0029,
+              "ci95": [
+                0.0,
+                0.0065
+              ]
+            },
+            "valid_bootstraps": 1000
+          },
+          "user_cluster_bootstrap_ci95": null,
+          "per_kind_and_latency": {
+            "per_kind_recall": {
+              "evasion": {
+                "windows": 7,
+                "recall": 1.0
+              },
+              "exfil": {
+                "windows": 8,
+                "recall": 1.0
+              },
+              "privesc": {
+                "windows": 7,
+                "recall": 1.0
+              },
+              "recon": {
+                "windows": 7,
+                "recall": 1.0
+              }
+            },
+            "runs_total": 16,
+            "runs_detected": 16,
+            "run_detection_rate": 1.0,
+            "latency_median_windows": 0.0,
+            "latency_p90_windows": 0.0
+          },
+          "expected_false_alerts_per_day": {
+            "n_identities_measured": 25,
+            "active_days_measured": 5,
+            "windows_per_identity_per_day": 8.528,
+            "fleet": {
+              "25": 0.6,
+              "100": 2.4,
+              "1000": 24.0
+            }
+          },
+          "val_pr_candidates_on_test": {
+            "val_p99": {
+              "precision": 0.90625,
+              "recall": 1.0,
+              "f1": 0.9508196721311475,
+              "pr_auc": 0.9999999999999999,
+              "roc_auc": 1.0,
+              "benign_fpr": 0.0028142589118198874,
+              "threshold": 4.425703
+            },
+            "val_max_f1": {
+              "precision": 1.0,
+              "recall": 1.0,
+              "f1": 1.0,
+              "pr_auc": 0.9999999999999999,
+              "roc_auc": 1.0,
+              "benign_fpr": 0.0,
+              "threshold": 10.0
+            },
+            "val_prec90": {
+              "precision": 0.9354838709677419,
+              "recall": 1.0,
+              "f1": 0.9666666666666667,
+              "pr_auc": 0.9999999999999999,
+              "roc_auc": 1.0,
+              "benign_fpr": 0.001876172607879925,
+              "threshold": 9.129137
+            }
+          }
+        },
+        "ocsvm": {
+          "threshold_p99": -1.502133,
+          "point": {
+            "precision": 0.6444,
+            "recall": 1.0,
+            "f1": 0.7838,
+            "pr_auc": 1.0,
+            "roc_auc": 1.0,
+            "benign_fpr": 0.015
+          },
+          "window_bootstrap_ci95": {
+            "precision": {
+              "mean": 0.643,
+              "ci95": [
+                0.5,
+                0.7778
+              ]
+            },
+            "recall": {
+              "mean": 1.0,
+              "ci95": [
+                1.0,
+                1.0
+              ]
+            },
+            "f1": {
+              "mean": 0.7803,
+              "ci95": [
+                0.6667,
+                0.875
+              ]
+            },
+            "pr_auc": {
+              "mean": 1.0,
+              "ci95": [
+                1.0,
+                1.0
+              ]
+            },
+            "roc_auc": {
+              "mean": 1.0,
+              "ci95": [
+                1.0,
+                1.0
+              ]
+            },
+            "benign_fpr": {
+              "mean": 0.015,
+              "ci95": [
+                0.0084,
+                0.0225
+              ]
+            },
+            "valid_bootstraps": 1000
+          },
+          "user_cluster_bootstrap_ci95": null,
+          "per_kind_and_latency": {
+            "per_kind_recall": {
+              "evasion": {
+                "windows": 7,
+                "recall": 1.0
+              },
+              "exfil": {
+                "windows": 8,
+                "recall": 1.0
+              },
+              "privesc": {
+                "windows": 7,
+                "recall": 1.0
+              },
+              "recon": {
+                "windows": 7,
+                "recall": 1.0
+              }
+            },
+            "runs_total": 16,
+            "runs_detected": 16,
+            "run_detection_rate": 1.0,
+            "latency_median_windows": 0.0,
+            "latency_p90_windows": 0.0
+          },
+          "expected_false_alerts_per_day": {
+            "n_identities_measured": 25,
+            "active_days_measured": 5,
+            "windows_per_identity_per_day": 8.528,
+            "fleet": {
+              "25": 3.2,
+              "100": 12.8,
+              "1000": 128.0
+            }
+          },
+          "val_pr_candidates_on_test": {
+            "val_p99": {
+              "precision": 0.6444444444444445,
+              "recall": 1.0,
+              "f1": 0.7837837837837838,
+              "pr_auc": 1.0,
+              "roc_auc": 1.0,
+              "benign_fpr": 0.0150093808630394,
+              "threshold": -1.502133
+            },
+            "val_max_f1": {
+              "precision": 1.0,
+              "recall": 1.0,
+              "f1": 1.0,
+              "pr_auc": 1.0,
+              "roc_auc": 1.0,
+              "benign_fpr": 0.0,
+              "threshold": -1.128357
+            },
+            "val_prec90": {
+              "precision": 0.6590909090909091,
+              "recall": 1.0,
+              "f1": 0.7945205479452054,
+              "pr_auc": 1.0,
+              "roc_auc": 1.0,
+              "benign_fpr": 0.014071294559099437,
+              "threshold": -1.501984
+            }
+          }
+        },
+        "lof": {
+          "threshold_p99": 4.226404,
+          "point": {
+            "precision": 0.6,
+            "recall": 0.931,
+            "f1": 0.7297,
+            "pr_auc": 0.9312,
+            "roc_auc": 0.9971,
+            "benign_fpr": 0.0169
+          },
+          "window_bootstrap_ci95": {
+            "precision": {
+              "mean": 0.6001,
+              "ci95": [
+                0.45,
+                0.7392
+              ]
+            },
+            "recall": {
+              "mean": 0.9306,
+              "ci95": [
+                0.8214,
+                1.0
+              ]
+            },
+            "f1": {
+              "mean": 0.7269,
+              "ci95": [
+                0.6,
+                0.8334
+              ]
+            },
+            "pr_auc": {
+              "mean": 0.9312,
+              "ci95": [
+                0.8522,
+                0.9819
+              ]
+            },
+            "roc_auc": {
+              "mean": 0.9971,
+              "ci95": [
+                0.9938,
+                0.9994
+              ]
+            },
+            "benign_fpr": {
+              "mean": 0.0167,
+              "ci95": [
+                0.0094,
+                0.0243
+              ]
+            },
+            "valid_bootstraps": 1000
+          },
+          "user_cluster_bootstrap_ci95": null,
+          "per_kind_and_latency": {
+            "per_kind_recall": {
+              "evasion": {
+                "windows": 7,
+                "recall": 1.0
+              },
+              "exfil": {
+                "windows": 8,
+                "recall": 1.0
+              },
+              "privesc": {
+                "windows": 7,
+                "recall": 0.7143
+              },
+              "recon": {
+                "windows": 7,
+                "recall": 1.0
+              }
+            },
+            "runs_total": 16,
+            "runs_detected": 15,
+            "run_detection_rate": 0.9375,
+            "latency_median_windows": 0.0,
+            "latency_p90_windows": 0.0
+          },
+          "expected_false_alerts_per_day": {
+            "n_identities_measured": 25,
+            "active_days_measured": 5,
+            "windows_per_identity_per_day": 8.528,
+            "fleet": {
+              "25": 3.6,
+              "100": 14.4,
+              "1000": 144.0
+            }
+          },
+          "val_pr_candidates_on_test": {
+            "val_p99": {
+              "precision": 0.6,
+              "recall": 0.9310344827586207,
+              "f1": 0.7297297297297297,
+              "pr_auc": 0.9311596903982552,
+              "roc_auc": 0.9971210454810119,
+              "benign_fpr": 0.016885553470919325,
+              "threshold": 4.226404
+            },
+            "val_max_f1": {
+              "precision": 0.7222222222222222,
+              "recall": 0.896551724137931,
+              "f1": 0.8,
+              "pr_auc": 0.9311596903982552,
+              "roc_auc": 0.9971210454810119,
+              "benign_fpr": 0.009380863039399626,
+              "threshold": 4.941141
+            },
+            "val_prec90": {
+              "precision": 0.65,
+              "recall": 0.896551724137931,
+              "f1": 0.7536231884057971,
+              "pr_auc": 0.9311596903982552,
+              "roc_auc": 0.9971210454810119,
+              "benign_fpr": 0.013133208255159476,
+              "threshold": 4.640067
+            }
+          }
+        }
+      },
+      "multi_seed": {
+        "isolation_forest": {
+          "precision": {
+            "mean": 0.7569,
+            "std": 0.1244
+          },
+          "recall": {
+            "mean": 0.9157,
+            "std": 0.0474
+          },
+          "f1": {
+            "mean": 0.8209,
+            "std": 0.07
+          },
+          "pr_auc": {
+            "mean": 0.95,
+            "std": 0.0224
+          },
+          "roc_auc": {
+            "mean": 0.9973,
+            "std": 0.0016
+          },
+          "benign_fpr": {
+            "mean": 0.0088,
+            "std": 0.0057
+          },
+          "run_detection_rate": {
+            "mean": 0.9969,
+            "std": 0.0136
+          },
+          "latency_median": {
+            "mean": 0.0,
+            "std": 0.0
+          }
+        },
+        "zscore": {
+          "precision": {
+            "mean": 0.7985,
+            "std": 0.1396
+          },
+          "recall": {
+            "mean": 1.0,
+            "std": 0.0
+          },
+          "f1": {
+            "mean": 0.8811,
+            "std": 0.089
+          },
+          "pr_auc": {
+            "mean": 1.0,
+            "std": 0.0
+          },
+          "roc_auc": {
+            "mean": 1.0,
+            "std": 0.0
+          },
+          "benign_fpr": {
+            "mean": 0.0078,
+            "std": 0.0063
+          },
+          "run_detection_rate": {
+            "mean": 1.0,
+            "std": 0.0
+          },
+          "latency_median": {
+            "mean": 0.0,
+            "std": 0.0
+          }
+        },
+        "ocsvm": {
+          "precision": {
+            "mean": 0.731,
+            "std": 0.1107
+          },
+          "recall": {
+            "mean": 1.0,
+            "std": 0.0
+          },
+          "f1": {
+            "mean": 0.8396,
+            "std": 0.0778
+          },
+          "pr_auc": {
+            "mean": 0.9977,
+            "std": 0.0053
+          },
+          "roc_auc": {
+            "mean": 0.9999,
+            "std": 0.0002
+          },
+          "benign_fpr": {
+            "mean": 0.0106,
+            "std": 0.0059
+          },
+          "run_detection_rate": {
+            "mean": 1.0,
+            "std": 0.0
+          },
+          "latency_median": {
+            "mean": 0.0,
+            "std": 0.0
+          }
+        },
+        "lof": {
+          "precision": {
+            "mean": 0.6447,
+            "std": 0.1493
+          },
+          "recall": {
+            "mean": 0.7379,
+            "std": 0.2322
+          },
+          "f1": {
+            "mean": 0.6783,
+            "std": 0.1811
+          },
+          "pr_auc": {
+            "mean": 0.8186,
+            "std": 0.1894
+          },
+          "roc_auc": {
+            "mean": 0.9921,
+            "std": 0.0086
+          },
+          "benign_fpr": {
+            "mean": 0.0105,
+            "std": 0.0048
+          },
+          "run_detection_rate": {
+            "mean": 0.7812,
+            "std": 0.1971
+          },
+          "latency_median": {
+            "mean": 0.0,
+            "std": 0.0
+          }
+        }
+      }
+    },
+    "time_hard": {
+      "split_mode": "time",
+      "attack_mode": "hard",
+      "dataset_label": "synthetic hard",
+      "pr_curve_png": "docs/pr_curve_time_hard.png",
+      "counts": {
+        "train": 1632,
+        "val_benign": 406,
+        "val_attacks": 42,
+        "test_benign": 1066,
+        "test_attacks": 39
+      },
+      "single_seed": {
+        "isolation_forest": {
+          "threshold_p99": 0.611783,
+          "point": {
+            "precision": 0.7273,
+            "recall": 0.4103,
+            "f1": 0.5246,
+            "pr_auc": 0.5437,
+            "roc_auc": 0.9217,
+            "benign_fpr": 0.0056
+          },
+          "window_bootstrap_ci95": {
+            "precision": {
+              "mean": 0.7289,
+              "ci95": [
+                0.5185,
+                0.913
+              ]
+            },
+            "recall": {
+              "mean": 0.412,
+              "ci95": [
+                0.2647,
+                0.5677
+              ]
+            },
+            "f1": {
+              "mean": 0.5223,
+              "ci95": [
+                0.3607,
+                0.6667
+              ]
+            },
+            "pr_auc": {
+              "mean": 0.549,
+              "ci95": [
+                0.3843,
+                0.6944
+              ]
+            },
+            "roc_auc": {
+              "mean": 0.922,
+              "ci95": [
+                0.8758,
+                0.9597
+              ]
+            },
+            "benign_fpr": {
+              "mean": 0.0056,
+              "ci95": [
+                0.0019,
+                0.0104
+              ]
+            },
+            "valid_bootstraps": 1000
+          },
+          "user_cluster_bootstrap_ci95": null,
+          "per_kind_and_latency": {
+            "per_kind_recall": {
+              "evasion": {
+                "windows": 7,
+                "recall": 0.2857
+              },
+              "exfil": {
+                "windows": 11,
+                "recall": 0.7273
+              },
+              "privesc": {
+                "windows": 10,
+                "recall": 0.2
+              },
+              "recon": {
+                "windows": 11,
+                "recall": 0.3636
+              }
+            },
+            "runs_total": 16,
+            "runs_detected": 10,
+            "run_detection_rate": 0.625,
+            "latency_median_windows": 0.5,
+            "latency_p90_windows": 1.0
+          },
+          "expected_false_alerts_per_day": {
+            "n_identities_measured": 25,
+            "active_days_measured": 5,
+            "windows_per_identity_per_day": 8.528,
+            "fleet": {
+              "25": 1.2,
+              "100": 4.8,
+              "1000": 48.0
+            }
+          },
+          "val_pr_candidates_on_test": {
+            "val_p99": {
+              "precision": 0.7272727272727273,
+              "recall": 0.41025641025641024,
+              "f1": 0.5245901639344263,
+              "pr_auc": 0.5437375175649635,
+              "roc_auc": 0.9216577668735267,
+              "benign_fpr": 0.005628517823639775,
+              "threshold": 0.611783
+            },
+            "val_max_f1": {
+              "precision": 0.43478260869565216,
+              "recall": 0.5128205128205128,
+              "f1": 0.47058823529411764,
+              "pr_auc": 0.5437375175649635,
+              "roc_auc": 0.9216577668735267,
+              "benign_fpr": 0.024390243902439025,
+              "threshold": 0.582154
+            },
+            "val_prec90": {
+              "precision": 0.875,
+              "recall": 0.358974358974359,
+              "f1": 0.509090909090909,
+              "pr_auc": 0.5437375175649635,
+              "roc_auc": 0.9216577668735267,
+              "benign_fpr": 0.001876172607879925,
+              "threshold": 0.6178
+            }
+          }
+        },
+        "zscore": {
+          "threshold_p99": 4.425703,
+          "point": {
+            "precision": 0.9118,
+            "recall": 0.7949,
+            "f1": 0.8493,
+            "pr_auc": 0.8503,
+            "roc_auc": 0.954,
+            "benign_fpr": 0.0028
+          },
+          "window_bootstrap_ci95": {
+            "precision": {
+              "mean": 0.9128,
+              "ci95": [
+                0.8125,
+                1.0
+              ]
+            },
+            "recall": {
+              "mean": 0.7962,
+              "ci95": [
+                0.6562,
+                0.9167
+              ]
+            },
+            "f1": {
+              "mean": 0.8487,
+              "ci95": [
+                0.75,
+                0.9307
+              ]
+            },
+            "pr_auc": {
+              "mean": 0.8511,
+              "ci95": [
+                0.7396,
+                0.942
+              ]
+            },
+            "roc_auc": {
+              "mean": 0.954,
+              "ci95": [
+                0.9026,
+                0.9914
+              ]
+            },
+            "benign_fpr": {
+              "mean": 0.0028,
+              "ci95": [
+                0.0,
+                0.0065
+              ]
+            },
+            "valid_bootstraps": 1000
+          },
+          "user_cluster_bootstrap_ci95": null,
+          "per_kind_and_latency": {
+            "per_kind_recall": {
+              "evasion": {
+                "windows": 7,
+                "recall": 1.0
+              },
+              "exfil": {
+                "windows": 11,
+                "recall": 0.4545
+              },
+              "privesc": {
+                "windows": 10,
+                "recall": 1.0
+              },
+              "recon": {
+                "windows": 11,
+                "recall": 0.8182
+              }
+            },
+            "runs_total": 16,
+            "runs_detected": 14,
+            "run_detection_rate": 0.875,
+            "latency_median_windows": 0.0,
+            "latency_p90_windows": 0.0
+          },
+          "expected_false_alerts_per_day": {
+            "n_identities_measured": 25,
+            "active_days_measured": 5,
+            "windows_per_identity_per_day": 8.528,
+            "fleet": {
+              "25": 0.6,
+              "100": 2.4,
+              "1000": 24.0
+            }
+          },
+          "val_pr_candidates_on_test": {
+            "val_p99": {
+              "precision": 0.9117647058823529,
+              "recall": 0.7948717948717948,
+              "f1": 0.8493150684931506,
+              "pr_auc": 0.8503372429549692,
+              "roc_auc": 0.9540337711069419,
+              "benign_fpr": 0.0028142589118198874,
+              "threshold": 4.425703
+            },
+            "val_max_f1": {
+              "precision": 0.9375,
+              "recall": 0.7692307692307693,
+              "f1": 0.8450704225352113,
+              "pr_auc": 0.8503372429549692,
+              "roc_auc": 0.9540337711069419,
+              "benign_fpr": 0.001876172607879925,
+              "threshold": 6.931472
+            },
+            "val_prec90": {
+              "precision": 0.9375,
+              "recall": 0.7692307692307693,
+              "f1": 0.8450704225352113,
+              "pr_auc": 0.8503372429549692,
+              "roc_auc": 0.9540337711069419,
+              "benign_fpr": 0.001876172607879925,
+              "threshold": 6.931472
+            }
+          }
+        },
+        "ocsvm": {
+          "threshold_p99": -1.502133,
+          "point": {
+            "precision": 0.6923,
+            "recall": 0.9231,
+            "f1": 0.7912,
+            "pr_auc": 0.9188,
+            "roc_auc": 0.951,
+            "benign_fpr": 0.015
+          },
+          "window_bootstrap_ci95": {
+            "precision": {
+              "mean": 0.6932,
+              "ci95": [
+                0.5614,
+                0.8246
+              ]
+            },
+            "recall": {
+              "mean": 0.9224,
+              "ci95": [
+                0.825,
+                1.0
+              ]
+            },
+            "f1": {
+              "mean": 0.7896,
+              "ci95": [
+                0.6849,
+                0.875
+              ]
+            },
+            "pr_auc": {
+              "mean": 0.9185,
+              "ci95": [
+                0.8277,
+                0.9894
+              ]
+            },
+            "roc_auc": {
+              "mean": 0.9507,
+              "ci95": [
+                0.8847,
+                0.9996
+              ]
+            },
+            "benign_fpr": {
+              "mean": 0.0149,
+              "ci95": [
+                0.0076,
+                0.0233
+              ]
+            },
+            "valid_bootstraps": 1000
+          },
+          "user_cluster_bootstrap_ci95": null,
+          "per_kind_and_latency": {
+            "per_kind_recall": {
+              "evasion": {
+                "windows": 7,
+                "recall": 1.0
+              },
+              "exfil": {
+                "windows": 11,
+                "recall": 0.9091
+              },
+              "privesc": {
+                "windows": 10,
+                "recall": 1.0
+              },
+              "recon": {
+                "windows": 11,
+                "recall": 0.8182
+              }
+            },
+            "runs_total": 16,
+            "runs_detected": 16,
+            "run_detection_rate": 1.0,
+            "latency_median_windows": 0.0,
+            "latency_p90_windows": 0.5
+          },
+          "expected_false_alerts_per_day": {
+            "n_identities_measured": 25,
+            "active_days_measured": 5,
+            "windows_per_identity_per_day": 8.528,
+            "fleet": {
+              "25": 3.2,
+              "100": 12.8,
+              "1000": 128.0
+            }
+          },
+          "val_pr_candidates_on_test": {
+            "val_p99": {
+              "precision": 0.6923076923076923,
+              "recall": 0.9230769230769231,
+              "f1": 0.7912087912087912,
+              "pr_auc": 0.918800303757489,
+              "roc_auc": 0.9509910039928802,
+              "benign_fpr": 0.0150093808630394,
+              "threshold": -1.502133
+            },
+            "val_max_f1": {
+              "precision": 0.8571428571428571,
+              "recall": 0.9230769230769231,
+              "f1": 0.8888888888888888,
+              "pr_auc": 0.918800303757489,
+              "roc_auc": 0.9509910039928802,
+              "benign_fpr": 0.005628517823639775,
+              "threshold": -1.455279
+            },
+            "val_prec90": {
+              "precision": 0.7058823529411765,
+              "recall": 0.9230769230769231,
+              "f1": 0.8,
+              "pr_auc": 0.918800303757489,
+              "roc_auc": 0.9509910039928802,
+              "benign_fpr": 0.014071294559099437,
+              "threshold": -1.502073
+            }
+          }
+        },
+        "lof": {
+          "threshold_p99": 4.226404,
+          "point": {
+            "precision": 0.64,
+            "recall": 0.8205,
+            "f1": 0.7191,
+            "pr_auc": 0.8642,
+            "roc_auc": 0.9614,
+            "benign_fpr": 0.0169
+          },
+          "window_bootstrap_ci95": {
+            "precision": {
+              "mean": 0.6403,
+              "ci95": [
+                0.5,
+                0.7709
+              ]
+            },
+            "recall": {
+              "mean": 0.8203,
+              "ci95": [
+                0.6905,
+                0.9334
+              ]
+            },
+            "f1": {
+              "mean": 0.7168,
+              "ci95": [
+                0.6046,
+                0.8148
+              ]
+            },
+            "pr_auc": {
+              "mean": 0.864,
+              "ci95": [
+                0.7632,
+                0.9442
+              ]
+            },
+            "roc_auc": {
+              "mean": 0.9613,
+              "ci95": [
+                0.9128,
+                0.996
+              ]
+            },
+            "benign_fpr": {
+              "mean": 0.0169,
+              "ci95": [
+                0.0094,
+                0.0253
+              ]
+            },
+            "valid_bootstraps": 1000
+          },
+          "user_cluster_bootstrap_ci95": null,
+          "per_kind_and_latency": {
+            "per_kind_recall": {
+              "evasion": {
+                "windows": 7,
+                "recall": 1.0
+              },
+              "exfil": {
+                "windows": 11,
+                "recall": 0.7273
+              },
+              "privesc": {
+                "windows": 10,
+                "recall": 0.8
+              },
+              "recon": {
+                "windows": 11,
+                "recall": 0.8182
+              }
+            },
+            "runs_total": 16,
+            "runs_detected": 15,
+            "run_detection_rate": 0.9375,
+            "latency_median_windows": 0.0,
+            "latency_p90_windows": 1.2
+          },
+          "expected_false_alerts_per_day": {
+            "n_identities_measured": 25,
+            "active_days_measured": 5,
+            "windows_per_identity_per_day": 8.528,
+            "fleet": {
+              "25": 3.6,
+              "100": 14.4,
+              "1000": 144.0
+            }
+          },
+          "val_pr_candidates_on_test": {
+            "val_p99": {
+              "precision": 0.64,
+              "recall": 0.8205128205128205,
+              "f1": 0.7191011235955056,
+              "pr_auc": 0.8642090940003155,
+              "roc_auc": 0.9614181940635975,
+              "benign_fpr": 0.016885553470919325,
+              "threshold": 4.226404
+            },
+            "val_max_f1": {
+              "precision": 0.8108108108108109,
+              "recall": 0.7692307692307693,
+              "f1": 0.7894736842105263,
+              "pr_auc": 0.8642090940003155,
+              "roc_auc": 0.9614181940635975,
+              "benign_fpr": 0.006566604127579738,
+              "threshold": 7.978214
+            },
+            "val_prec90": {
+              "precision": 0.6956521739130435,
+              "recall": 0.8205128205128205,
+              "f1": 0.7529411764705882,
+              "pr_auc": 0.8642090940003155,
+              "roc_auc": 0.9614181940635975,
+              "benign_fpr": 0.013133208255159476,
+              "threshold": 4.376521
+            }
+          }
+        }
+      },
+      "multi_seed": {
+        "isolation_forest": {
+          "precision": {
+            "mean": 0.6413,
+            "std": 0.1435
+          },
+          "recall": {
+            "mean": 0.354,
+            "std": 0.1052
+          },
+          "f1": {
+            "mean": 0.4424,
+            "std": 0.0827
+          },
+          "pr_auc": {
+            "mean": 0.4735,
+            "std": 0.0839
+          },
+          "roc_auc": {
+            "mean": 0.8635,
+            "std": 0.0301
+          },
+          "benign_fpr": {
+            "mean": 0.0087,
+            "std": 0.0056
+          },
+          "run_detection_rate": {
+            "mean": 0.5094,
+            "std": 0.1429
+          },
+          "latency_median": {
+            "mean": 0.125,
+            "std": 0.3112
+          }
+        },
+        "zscore": {
+          "precision": {
+            "mean": 0.8321,
+            "std": 0.1147
+          },
+          "recall": {
+            "mean": 0.8737,
+            "std": 0.1202
+          },
+          "f1": {
+            "mean": 0.8426,
+            "std": 0.0804
+          },
+          "pr_auc": {
+            "mean": 0.9086,
+            "std": 0.0768
+          },
+          "roc_auc": {
+            "mean": 0.9791,
+            "std": 0.0264
+          },
+          "benign_fpr": {
+            "mean": 0.0077,
+            "std": 0.0063
+          },
+          "run_detection_rate": {
+            "mean": 0.9281,
+            "std": 0.0868
+          },
+          "latency_median": {
+            "mean": 0.0,
+            "std": 0.0
+          }
+        },
+        "ocsvm": {
+          "precision": {
+            "mean": 0.7795,
+            "std": 0.0847
+          },
+          "recall": {
+            "mean": 0.9017,
+            "std": 0.0885
+          },
+          "f1": {
+            "mean": 0.8294,
+            "std": 0.0527
+          },
+          "pr_auc": {
+            "mean": 0.9051,
+            "std": 0.08
+          },
+          "roc_auc": {
+            "mean": 0.9785,
+            "std": 0.0209
+          },
+          "benign_fpr": {
+            "mean": 0.0106,
+            "std": 0.0058
+          },
+          "run_detection_rate": {
+            "mean": 0.9844,
+            "std": 0.0335
+          },
+          "latency_median": {
+            "mean": 0.0,
+            "std": 0.0
+          }
+        },
+        "lof": {
+          "precision": {
+            "mean": 0.7147,
+            "std": 0.1235
+          },
+          "recall": {
+            "mean": 0.711,
+            "std": 0.2053
+          },
+          "f1": {
+            "mean": 0.7027,
+            "std": 0.1603
+          },
+          "pr_auc": {
+            "mean": 0.8189,
+            "std": 0.1427
+          },
+          "roc_auc": {
+            "mean": 0.9686,
+            "std": 0.023
+          },
+          "benign_fpr": {
+            "mean": 0.0106,
+            "std": 0.0048
+          },
+          "run_detection_rate": {
+            "mean": 0.825,
+            "std": 0.1763
+          },
+          "latency_median": {
+            "mean": 0.05,
+            "std": 0.2179
+          }
+        }
+      }
+    },
+    "identity_easy": {
+      "split_mode": "identity",
+      "attack_mode": "easy",
+      "dataset_label": "synthetic easy",
+      "pr_curve_png": "docs/pr_curve_identity_easy.png",
+      "counts": {
+        "train": 1847,
+        "val_benign": 647,
+        "val_attacks": 28,
+        "test_benign": 610,
+        "test_attacks": 27
+      },
+      "single_seed": {
+        "isolation_forest": {
+          "threshold_p99": 0.641043,
+          "point": {
+            "precision": 1.0,
+            "recall": 0.8519,
+            "f1": 0.92,
+            "pr_auc": 0.9647,
+            "roc_auc": 0.9979,
+            "benign_fpr": 0.0
+          },
+          "window_bootstrap_ci95": {
+            "precision": {
+              "mean": 1.0,
+              "ci95": [
+                1.0,
+                1.0
+              ]
+            },
+            "recall": {
+              "mean": 0.8479,
+              "ci95": [
+                0.6897,
+                0.9677
+              ]
+            },
+            "f1": {
+              "mean": 0.9159,
+              "ci95": [
+                0.8163,
+                0.9836
+              ]
+            },
+            "pr_auc": {
+              "mean": 0.9636,
+              "ci95": [
+                0.9029,
+                0.9972
+              ]
+            },
+            "roc_auc": {
+              "mean": 0.9979,
+              "ci95": [
+                0.9945,
+                0.9999
+              ]
+            },
+            "benign_fpr": {
+              "mean": 0.0,
+              "ci95": [
+                0.0,
+                0.0
+              ]
+            },
+            "valid_bootstraps": 1000
+          },
+          "user_cluster_bootstrap_ci95": {
+            "precision": {
+              "mean": 1.0,
+              "ci95": [
+                1.0,
+                1.0
+              ]
+            },
+            "recall": {
+              "mean": 0.8038,
+              "ci95": [
+                0.5,
+                1.0
+              ]
+            },
+            "f1": {
+              "mean": 0.884,
+              "ci95": [
+                0.6667,
+                1.0
+              ]
+            },
+            "pr_auc": {
+              "mean": 0.9412,
+              "ci95": [
+                0.8304,
+                1.0
+              ]
+            },
+            "roc_auc": {
+              "mean": 0.9975,
+              "ci95": [
+                0.9938,
+                1.0
+              ]
+            },
+            "benign_fpr": {
+              "mean": 0.0,
+              "ci95": [
+                0.0,
+                0.0
+              ]
+            },
+            "valid_bootstraps": 989,
+            "n_users": 5
+          },
+          "per_kind_and_latency": {
+            "per_kind_recall": {
+              "evasion": {
+                "windows": 7,
+                "recall": 0.4286
+              },
+              "exfil": {
+                "windows": 8,
+                "recall": 1.0
+              },
+              "privesc": {
+                "windows": 6,
+                "recall": 1.0
+              },
+              "recon": {
+                "windows": 6,
+                "recall": 1.0
+              }
+            },
+            "runs_total": 16,
+            "runs_detected": 15,
+            "run_detection_rate": 0.9375,
+            "latency_median_windows": 0.0,
+            "latency_p90_windows": 0.0
+          },
+          "expected_false_alerts_per_day": {
+            "n_identities_measured": 5,
+            "active_days_measured": 15,
+            "windows_per_identity_per_day": 8.1333,
+            "fleet": {
+              "25": 0.0,
+              "100": 0.0,
+              "1000": 0.0
+            }
+          },
+          "val_pr_candidates_on_test": {
+            "val_p99": {
+              "precision": 1.0,
+              "recall": 0.8518518518518519,
+              "f1": 0.92,
+              "pr_auc": 0.9647348737626513,
+              "roc_auc": 0.9979356405585913,
+              "benign_fpr": 0.0,
+              "threshold": 0.641043
+            },
+            "val_max_f1": {
+              "precision": 1.0,
+              "recall": 0.7777777777777778,
+              "f1": 0.875,
+              "pr_auc": 0.9647348737626513,
+              "roc_auc": 0.9979356405585913,
+              "benign_fpr": 0.0,
+              "threshold": 0.663602
+            },
+            "val_prec90": {
+              "precision": 1.0,
+              "recall": 0.7777777777777778,
+              "f1": 0.875,
+              "pr_auc": 0.9647348737626513,
+              "roc_auc": 0.9979356405585913,
+              "benign_fpr": 0.0,
+              "threshold": 0.663602
+            }
+          }
+        },
+        "zscore": {
+          "threshold_p99": 4.729049,
+          "point": {
+            "precision": 0.8182,
+            "recall": 1.0,
+            "f1": 0.9,
+            "pr_auc": 1.0,
+            "roc_auc": 1.0,
+            "benign_fpr": 0.0098
+          },
+          "window_bootstrap_ci95": {
+            "precision": {
+              "mean": 0.8184,
+              "ci95": [
+                0.6757,
+                0.9412
+              ]
+            },
+            "recall": {
+              "mean": 1.0,
+              "ci95": [
+                1.0,
+                1.0
+              ]
+            },
+            "f1": {
+              "mean": 0.8986,
+              "ci95": [
+                0.8064,
+                0.9697
+              ]
+            },
+            "pr_auc": {
+              "mean": 1.0,
+              "ci95": [
+                1.0,
+                1.0
+              ]
+            },
+            "roc_auc": {
+              "mean": 1.0,
+              "ci95": [
+                1.0,
+                1.0
+              ]
+            },
+            "benign_fpr": {
+              "mean": 0.0098,
+              "ci95": [
+                0.0032,
+                0.0182
+              ]
+            },
+            "valid_bootstraps": 1000
+          },
+          "user_cluster_bootstrap_ci95": {
+            "precision": {
+              "mean": 0.8009,
+              "ci95": [
+                0.6154,
+                0.8605
+              ]
+            },
+            "recall": {
+              "mean": 1.0,
+              "ci95": [
+                1.0,
+                1.0
+              ]
+            },
+            "f1": {
+              "mean": 0.888,
+              "ci95": [
+                0.7619,
+                0.925
+              ]
+            },
+            "pr_auc": {
+              "mean": 1.0,
+              "ci95": [
+                1.0,
+                1.0
+              ]
+            },
+            "roc_auc": {
+              "mean": 1.0,
+              "ci95": [
+                1.0,
+                1.0
+              ]
+            },
+            "benign_fpr": {
+              "mean": 0.0098,
+              "ci95": [
+                0.0049,
+                0.0167
+              ]
+            },
+            "valid_bootstraps": 989,
+            "n_users": 5
+          },
+          "per_kind_and_latency": {
+            "per_kind_recall": {
+              "evasion": {
+                "windows": 7,
+                "recall": 1.0
+              },
+              "exfil": {
+                "windows": 8,
+                "recall": 1.0
+              },
+              "privesc": {
+                "windows": 6,
+                "recall": 1.0
+              },
+              "recon": {
+                "windows": 6,
+                "recall": 1.0
+              }
+            },
+            "runs_total": 16,
+            "runs_detected": 16,
+            "run_detection_rate": 1.0,
+            "latency_median_windows": 0.0,
+            "latency_p90_windows": 0.0
+          },
+          "expected_false_alerts_per_day": {
+            "n_identities_measured": 5,
+            "active_days_measured": 15,
+            "windows_per_identity_per_day": 8.1333,
+            "fleet": {
+              "25": 2.0,
+              "100": 8.0,
+              "1000": 80.0
+            }
+          },
+          "val_pr_candidates_on_test": {
+            "val_p99": {
+              "precision": 0.8181818181818182,
+              "recall": 1.0,
+              "f1": 0.9,
+              "pr_auc": 0.9999999999999998,
+              "roc_auc": 1.0,
+              "benign_fpr": 0.009836065573770493,
+              "threshold": 4.729049
+            },
+            "val_max_f1": {
+              "precision": 1.0,
+              "recall": 1.0,
+              "f1": 1.0,
+              "pr_auc": 0.9999999999999998,
+              "roc_auc": 1.0,
+              "benign_fpr": 0.0,
+              "threshold": 10.0
+            },
+            "val_prec90": {
+              "precision": 0.84375,
+              "recall": 1.0,
+              "f1": 0.9152542372881356,
+              "pr_auc": 0.9999999999999998,
+              "roc_auc": 1.0,
+              "benign_fpr": 0.00819672131147541,
+              "threshold": 9.729049
+            }
+          }
+        },
+        "ocsvm": {
+          "threshold_p99": -1.490253,
+          "point": {
+            "precision": 0.9,
+            "recall": 1.0,
+            "f1": 0.9474,
+            "pr_auc": 0.9912,
+            "roc_auc": 0.9996,
+            "benign_fpr": 0.0049
+          },
+          "window_bootstrap_ci95": {
+            "precision": {
+              "mean": 0.9,
+              "ci95": [
+                0.7778,
+                1.0
+              ]
+            },
+            "recall": {
+              "mean": 1.0,
+              "ci95": [
+                1.0,
+                1.0
+              ]
+            },
+            "f1": {
+              "mean": 0.9465,
+              "ci95": [
+                0.875,
+                1.0
+              ]
+            },
+            "pr_auc": {
+              "mean": 0.9909,
+              "ci95": [
+                0.9652,
+                1.0
+              ]
+            },
+            "roc_auc": {
+              "mean": 0.9996,
+              "ci95": [
+                0.9986,
+                1.0
+              ]
+            },
+            "benign_fpr": {
+              "mean": 0.0049,
+              "ci95": [
+                0.0,
+                0.0101
+              ]
+            },
+            "valid_bootstraps": 1000
+          },
+          "user_cluster_bootstrap_ci95": {
+            "precision": {
+              "mean": 0.9075,
+              "ci95": [
+                0.875,
+                1.0
+              ]
+            },
+            "recall": {
+              "mean": 1.0,
+              "ci95": [
+                1.0,
+                1.0
+              ]
+            },
+            "f1": {
+              "mean": 0.9512,
+              "ci95": [
+                0.9333,
+                1.0
+              ]
+            },
+            "pr_auc": {
+              "mean": 0.9834,
+              "ci95": [
+                0.9379,
+                1.0
+              ]
+            },
+            "roc_auc": {
+              "mean": 0.9995,
+              "ci95": [
+                0.9978,
+                1.0
+              ]
+            },
+            "benign_fpr": {
+              "mean": 0.0048,
+              "ci95": [
+                0.0,
+                0.0104
+              ]
+            },
+            "valid_bootstraps": 989,
+            "n_users": 5
+          },
+          "per_kind_and_latency": {
+            "per_kind_recall": {
+              "evasion": {
+                "windows": 7,
+                "recall": 1.0
+              },
+              "exfil": {
+                "windows": 8,
+                "recall": 1.0
+              },
+              "privesc": {
+                "windows": 6,
+                "recall": 1.0
+              },
+              "recon": {
+                "windows": 6,
+                "recall": 1.0
+              }
+            },
+            "runs_total": 16,
+            "runs_detected": 16,
+            "run_detection_rate": 1.0,
+            "latency_median_windows": 0.0,
+            "latency_p90_windows": 0.0
+          },
+          "expected_false_alerts_per_day": {
+            "n_identities_measured": 5,
+            "active_days_measured": 15,
+            "windows_per_identity_per_day": 8.1333,
+            "fleet": {
+              "25": 1.0,
+              "100": 4.0,
+              "1000": 40.0
+            }
+          },
+          "val_pr_candidates_on_test": {
+            "val_p99": {
+              "precision": 0.9,
+              "recall": 1.0,
+              "f1": 0.9473684210526315,
+              "pr_auc": 0.9912460078241077,
+              "roc_auc": 0.9996357012750455,
+              "benign_fpr": 0.004918032786885246,
+              "threshold": -1.490253
+            },
+            "val_max_f1": {
+              "precision": 0.9642857142857143,
+              "recall": 1.0,
+              "f1": 0.9818181818181818,
+              "pr_auc": 0.9912460078241077,
+              "roc_auc": 0.9996357012750455,
+              "benign_fpr": 0.001639344262295082,
+              "threshold": -1.118197
+            },
+            "val_prec90": {
+              "precision": 0.9642857142857143,
+              "recall": 1.0,
+              "f1": 0.9818181818181818,
+              "pr_auc": 0.9912460078241077,
+              "roc_auc": 0.9996357012750455,
+              "benign_fpr": 0.001639344262295082,
+              "threshold": -1.21017
+            }
+          }
+        },
+        "lof": {
+          "threshold_p99": 8.379802,
+          "point": {
+            "precision": 0.0,
+            "recall": 0.0,
+            "f1": 0.0,
+            "pr_auc": 0.4307,
+            "roc_auc": 0.9693,
+            "benign_fpr": 0.0049
+          },
+          "window_bootstrap_ci95": {
+            "precision": {
+              "mean": 0.0,
+              "ci95": [
+                0.0,
+                0.0
+              ]
+            },
+            "recall": {
+              "mean": 0.0,
+              "ci95": [
+                0.0,
+                0.0
+              ]
+            },
+            "f1": {
+              "mean": 0.0,
+              "ci95": [
+                0.0,
+                0.0
+              ]
+            },
+            "pr_auc": {
+              "mean": 0.4485,
+              "ci95": [
+                0.2908,
+                0.6216
+              ]
+            },
+            "roc_auc": {
+              "mean": 0.969,
+              "ci95": [
+                0.9545,
+                0.982
+              ]
+            },
+            "benign_fpr": {
+              "mean": 0.0049,
+              "ci95": [
+                0.0,
+                0.0114
+              ]
+            },
+            "valid_bootstraps": 1000
+          },
+          "user_cluster_bootstrap_ci95": {
+            "precision": {
+              "mean": 0.0,
+              "ci95": [
+                0.0,
+                0.0
+              ]
+            },
+            "recall": {
+              "mean": 0.0,
+              "ci95": [
+                0.0,
+                0.0
+              ]
+            },
+            "f1": {
+              "mean": 0.0,
+              "ci95": [
+                0.0,
+                0.0
+              ]
+            },
+            "pr_auc": {
+              "mean": 0.4119,
+              "ci95": [
+                0.0878,
+                0.6972
+              ]
+            },
+            "roc_auc": {
+              "mean": 0.9661,
+              "ci95": [
+                0.945,
+                0.9851
+              ]
+            },
+            "benign_fpr": {
+              "mean": 0.005,
+              "ci95": [
+                0.0015,
+                0.0089
+              ]
+            },
+            "valid_bootstraps": 989,
+            "n_users": 5
+          },
+          "per_kind_and_latency": {
+            "per_kind_recall": {
+              "evasion": {
+                "windows": 7,
+                "recall": 0.0
+              },
+              "exfil": {
+                "windows": 8,
+                "recall": 0.0
+              },
+              "privesc": {
+                "windows": 6,
+                "recall": 0.0
+              },
+              "recon": {
+                "windows": 6,
+                "recall": 0.0
+              }
+            },
+            "runs_total": 16,
+            "runs_detected": 0,
+            "run_detection_rate": 0.0,
+            "latency_median_windows": null,
+            "latency_p90_windows": null
+          },
+          "expected_false_alerts_per_day": {
+            "n_identities_measured": 5,
+            "active_days_measured": 15,
+            "windows_per_identity_per_day": 8.1333,
+            "fleet": {
+              "25": 1.0,
+              "100": 4.0,
+              "1000": 40.0
+            }
+          },
+          "val_pr_candidates_on_test": {
+            "val_p99": {
+              "precision": 0.0,
+              "recall": 0.0,
+              "f1": 0.0,
+              "pr_auc": 0.430689179310571,
+              "roc_auc": 0.969277474195507,
+              "benign_fpr": 0.004918032786885246,
+              "threshold": 8.379802
+            },
+            "val_max_f1": {
+              "precision": 0.4318181818181818,
+              "recall": 0.7037037037037037,
+              "f1": 0.5352112676056338,
+              "pr_auc": 0.430689179310571,
+              "roc_auc": 0.969277474195507,
+              "benign_fpr": 0.040983606557377046,
+              "threshold": 2.498151
+            },
+            "val_prec90": {
+              "precision": 0.52,
+              "recall": 0.48148148148148145,
+              "f1": 0.5,
+              "pr_auc": 0.430689179310571,
+              "roc_auc": 0.969277474195507,
+              "benign_fpr": 0.019672131147540985,
+              "threshold": 5.205201
+            }
+          }
+        }
+      },
+      "multi_seed": {
+        "isolation_forest": {
+          "precision": {
+            "mean": 0.784,
+            "std": 0.1109
+          },
+          "recall": {
+            "mean": 0.9107,
+            "std": 0.0614
+          },
+          "f1": {
+            "mean": 0.8354,
+            "std": 0.0604
+          },
+          "pr_auc": {
+            "mean": 0.9468,
+            "std": 0.0302
+          },
+          "roc_auc": {
+            "mean": 0.9962,
+            "std": 0.0022
+          },
+          "benign_fpr": {
+            "mean": 0.0121,
+            "std": 0.0077
+          },
+          "run_detection_rate": {
+            "mean": 0.9873,
+            "std": 0.0254
+          },
+          "latency_median": {
+            "mean": 0.0,
+            "std": 0.0
+          }
+        },
+        "zscore": {
+          "precision": {
+            "mean": 0.8865,
+            "std": 0.0674
+          },
+          "recall": {
+            "mean": 1.0,
+            "std": 0.0
+          },
+          "f1": {
+            "mean": 0.9384,
+            "std": 0.0393
+          },
+          "pr_auc": {
+            "mean": 1.0,
+            "std": 0.0
+          },
+          "roc_auc": {
+            "mean": 1.0,
+            "std": 0.0
+          },
+          "benign_fpr": {
+            "mean": 0.0059,
+            "std": 0.004
+          },
+          "run_detection_rate": {
+            "mean": 1.0,
+            "std": 0.0
+          },
+          "latency_median": {
+            "mean": 0.0,
+            "std": 0.0
+          }
+        },
+        "ocsvm": {
+          "precision": {
+            "mean": 0.8216,
+            "std": 0.0649
+          },
+          "recall": {
+            "mean": 0.9984,
+            "std": 0.007
+          },
+          "f1": {
+            "mean": 0.8999,
+            "std": 0.0386
+          },
+          "pr_auc": {
+            "mean": 0.9965,
+            "std": 0.0051
+          },
+          "roc_auc": {
+            "mean": 0.9998,
+            "std": 0.0002
+          },
+          "benign_fpr": {
+            "mean": 0.01,
+            "std": 0.005
+          },
+          "run_detection_rate": {
+            "mean": 1.0,
+            "std": 0.0
+          },
+          "latency_median": {
+            "mean": 0.0,
+            "std": 0.0
+          }
+        },
+        "lof": {
+          "precision": {
+            "mean": 0.496,
+            "std": 0.313
+          },
+          "recall": {
+            "mean": 0.4594,
+            "std": 0.3441
+          },
+          "f1": {
+            "mean": 0.4671,
+            "std": 0.3277
+          },
+          "pr_auc": {
+            "mean": 0.5961,
+            "std": 0.2627
+          },
+          "roc_auc": {
+            "mean": 0.9676,
+            "std": 0.021
+          },
+          "benign_fpr": {
+            "mean": 0.0122,
+            "std": 0.0056
+          },
+          "run_detection_rate": {
+            "mean": 0.5106,
+            "std": 0.338
+          },
+          "latency_median": {
+            "mean": 0.0312,
+            "std": 0.121
+          }
+        }
+      }
+    },
+    "identity_hard": {
+      "split_mode": "identity",
+      "attack_mode": "hard",
+      "dataset_label": "synthetic hard",
+      "pr_curve_png": "docs/pr_curve_identity_hard.png",
+      "counts": {
+        "train": 1847,
+        "val_benign": 647,
+        "val_attacks": 42,
+        "test_benign": 608,
+        "test_attacks": 39
+      },
+      "single_seed": {
+        "isolation_forest": {
+          "threshold_p99": 0.641043,
+          "point": {
+            "precision": 1.0,
+            "recall": 0.2308,
+            "f1": 0.375,
+            "pr_auc": 0.5017,
+            "roc_auc": 0.8337,
+            "benign_fpr": 0.0
+          },
+          "window_bootstrap_ci95": {
+            "precision": {
+              "mean": 1.0,
+              "ci95": [
+                1.0,
+                1.0
+              ]
+            },
+            "recall": {
+              "mean": 0.227,
+              "ci95": [
+                0.0952,
+                0.3659
+              ]
+            },
+            "f1": {
+              "mean": 0.3648,
+              "ci95": [
+                0.1739,
+                0.5358
+              ]
+            },
+            "pr_auc": {
+              "mean": 0.5012,
+              "ci95": [
+                0.3308,
+                0.6539
+              ]
+            },
+            "roc_auc": {
+              "mean": 0.8337,
+              "ci95": [
+                0.7567,
+                0.9019
+              ]
+            },
+            "benign_fpr": {
+              "mean": 0.0,
+              "ci95": [
+                0.0,
+                0.0
+              ]
+            },
+            "valid_bootstraps": 1000
+          },
+          "user_cluster_bootstrap_ci95": {
+            "precision": {
+              "mean": 1.0,
+              "ci95": [
+                1.0,
+                1.0
+              ]
+            },
+            "recall": {
+              "mean": 0.2384,
+              "ci95": [
+                0.1212,
+                0.4643
+              ]
+            },
+            "f1": {
+              "mean": 0.3762,
+              "ci95": [
+                0.2162,
+                0.6341
+              ]
+            },
+            "pr_auc": {
+              "mean": 0.5037,
+              "ci95": [
+                0.2915,
+                0.6521
+              ]
+            },
+            "roc_auc": {
+              "mean": 0.8307,
+              "ci95": [
+                0.6781,
+                0.9193
+              ]
+            },
+            "benign_fpr": {
+              "mean": 0.0,
+              "ci95": [
+                0.0,
+                0.0
+              ]
+            },
+            "valid_bootstraps": 999,
+            "n_users": 5
+          },
+          "per_kind_and_latency": {
+            "per_kind_recall": {
+              "evasion": {
+                "windows": 6,
+                "recall": 0.0
+              },
+              "exfil": {
+                "windows": 11,
+                "recall": 0.6364
+              },
+              "generated": {
+                "windows": 1,
+                "recall": 0.0
+              },
+              "privesc": {
+                "windows": 10,
+                "recall": 0.0
+              },
+              "recon": {
+                "windows": 11,
+                "recall": 0.1818
+              }
+            },
+            "runs_total": 16,
+            "runs_detected": 6,
+            "run_detection_rate": 0.375,
+            "latency_median_windows": 0.5,
+            "latency_p90_windows": 1.5
+          },
+          "expected_false_alerts_per_day": {
+            "n_identities_measured": 5,
+            "active_days_measured": 15,
+            "windows_per_identity_per_day": 8.1067,
+            "fleet": {
+              "25": 0.0,
+              "100": 0.0,
+              "1000": 0.0
+            }
+          },
+          "val_pr_candidates_on_test": {
+            "val_p99": {
+              "precision": 1.0,
+              "recall": 0.23076923076923078,
+              "f1": 0.375,
+              "pr_auc": 0.5016617100583226,
+              "roc_auc": 0.8337128879892037,
+              "benign_fpr": 0.0,
+              "threshold": 0.641043
+            },
+            "val_max_f1": {
+              "precision": 0.3793103448275862,
+              "recall": 0.5641025641025641,
+              "f1": 0.4536082474226804,
+              "pr_auc": 0.5016617100583226,
+              "roc_auc": 0.8337128879892037,
+              "benign_fpr": 0.05921052631578947,
+              "threshold": 0.584626
+            },
+            "val_prec90": {
+              "precision": 1.0,
+              "recall": 0.07692307692307693,
+              "f1": 0.14285714285714285,
+              "pr_auc": 0.5016617100583226,
+              "roc_auc": 0.8337128879892037,
+              "benign_fpr": 0.0,
+              "threshold": 0.702281
+            }
+          }
+        },
+        "zscore": {
+          "threshold_p99": 4.729049,
+          "point": {
+            "precision": 0.8286,
+            "recall": 0.7436,
+            "f1": 0.7838,
+            "pr_auc": 0.7976,
+            "roc_auc": 0.902,
+            "benign_fpr": 0.0099
+          },
+          "window_bootstrap_ci95": {
+            "precision": {
+              "mean": 0.828,
+              "ci95": [
+                0.6922,
+                0.9445
+              ]
+            },
+            "recall": {
+              "mean": 0.7427,
+              "ci95": [
+                0.6111,
+                0.8696
+              ]
+            },
+            "f1": {
+              "mean": 0.7809,
+              "ci95": [
+                0.6667,
+                0.8764
+              ]
+            },
+            "pr_auc": {
+              "mean": 0.7971,
+              "ci95": [
+                0.6772,
+                0.8994
+              ]
+            },
+            "roc_auc": {
+              "mean": 0.9013,
+              "ci95": [
+                0.8245,
+                0.9633
+              ]
+            },
+            "benign_fpr": {
+              "mean": 0.0098,
+              "ci95": [
+                0.0033,
+                0.0181
+              ]
+            },
+            "valid_bootstraps": 1000
+          },
+          "user_cluster_bootstrap_ci95": {
+            "precision": {
+              "mean": 0.8226,
+              "ci95": [
+                0.6875,
+                0.9138
+              ]
+            },
+            "recall": {
+              "mean": 0.7312,
+              "ci95": [
+                0.4643,
+                0.9167
+              ]
+            },
+            "f1": {
+              "mean": 0.7715,
+              "ci95": [
+                0.5778,
+                0.9111
+              ]
+            },
+            "pr_auc": {
+              "mean": 0.7857,
+              "ci95": [
+                0.6017,
+                0.9477
+              ]
+            },
+            "roc_auc": {
+              "mean": 0.8994,
+              "ci95": [
+                0.8022,
+                0.9861
+              ]
+            },
+            "benign_fpr": {
+              "mean": 0.0097,
+              "ci95": [
+                0.0034,
+                0.0167
+              ]
+            },
+            "valid_bootstraps": 999,
+            "n_users": 5
+          },
+          "per_kind_and_latency": {
+            "per_kind_recall": {
+              "evasion": {
+                "windows": 6,
+                "recall": 1.0
+              },
+              "exfil": {
+                "windows": 11,
+                "recall": 0.3636
+              },
+              "generated": {
+                "windows": 1,
+                "recall": 1.0
+              },
+              "privesc": {
+                "windows": 10,
+                "recall": 1.0
+              },
+              "recon": {
+                "windows": 11,
+                "recall": 0.7273
+              }
+            },
+            "runs_total": 16,
+            "runs_detected": 12,
+            "run_detection_rate": 0.75,
+            "latency_median_windows": 0.0,
+            "latency_p90_windows": 0.0
+          },
+          "expected_false_alerts_per_day": {
+            "n_identities_measured": 5,
+            "active_days_measured": 15,
+            "windows_per_identity_per_day": 8.1067,
+            "fleet": {
+              "25": 2.0,
+              "100": 8.0,
+              "1000": 80.0
+            }
+          },
+          "val_pr_candidates_on_test": {
+            "val_p99": {
+              "precision": 0.8285714285714286,
+              "recall": 0.7435897435897436,
+              "f1": 0.7837837837837838,
+              "pr_auc": 0.7976399848982973,
+              "roc_auc": 0.9019905533063428,
+              "benign_fpr": 0.009868421052631578,
+              "threshold": 4.729049
+            },
+            "val_max_f1": {
+              "precision": 0.8529411764705882,
+              "recall": 0.7435897435897436,
+              "f1": 0.7945205479452054,
+              "pr_auc": 0.7976399848982973,
+              "roc_auc": 0.9019905533063428,
+              "benign_fpr": 0.008223684210526315,
+              "threshold": 6.931472
+            },
+            "val_prec90": {
+              "precision": 0.8529411764705882,
+              "recall": 0.7435897435897436,
+              "f1": 0.7945205479452054,
+              "pr_auc": 0.7976399848982973,
+              "roc_auc": 0.9019905533063428,
+              "benign_fpr": 0.008223684210526315,
+              "threshold": 6.931472
+            }
+          }
+        },
+        "ocsvm": {
+          "threshold_p99": -1.490253,
+          "point": {
+            "precision": 0.9118,
+            "recall": 0.7949,
+            "f1": 0.8493,
+            "pr_auc": 0.7737,
+            "roc_auc": 0.9028,
+            "benign_fpr": 0.0049
+          },
+          "window_bootstrap_ci95": {
+            "precision": {
+              "mean": 0.9134,
+              "ci95": [
+                0.8077,
+                1.0
+              ]
+            },
+            "recall": {
+              "mean": 0.7939,
+              "ci95": [
+                0.6538,
+                0.9111
+              ]
+            },
+            "f1": {
+              "mean": 0.8476,
+              "ci95": [
+                0.75,
+                0.9286
+              ]
+            },
+            "pr_auc": {
+              "mean": 0.777,
+              "ci95": [
+                0.6185,
+                0.9022
+              ]
+            },
+            "roc_auc": {
+              "mean": 0.903,
+              "ci95": [
+                0.8327,
+                0.9605
+              ]
+            },
+            "benign_fpr": {
+              "mean": 0.0048,
+              "ci95": [
+                0.0,
+                0.01
+              ]
+            },
+            "valid_bootstraps": 1000
+          },
+          "user_cluster_bootstrap_ci95": {
+            "precision": {
+              "mean": 0.9129,
+              "ci95": [
+                0.8077,
+                1.0
+              ]
+            },
+            "recall": {
+              "mean": 0.7934,
+              "ci95": [
+                0.7305,
+                0.8421
+              ]
+            },
+            "f1": {
+              "mean": 0.8478,
+              "ci95": [
+                0.8055,
+                0.8989
+              ]
+            },
+            "pr_auc": {
+              "mean": 0.7836,
+              "ci95": [
+                0.6911,
+                0.8588
+              ]
+            },
+            "roc_auc": {
+              "mean": 0.9004,
+              "ci95": [
+                0.8182,
+                0.9587
+              ]
+            },
+            "benign_fpr": {
+              "mean": 0.0047,
+              "ci95": [
+                0.0,
+                0.0104
+              ]
+            },
+            "valid_bootstraps": 999,
+            "n_users": 5
+          },
+          "per_kind_and_latency": {
+            "per_kind_recall": {
+              "evasion": {
+                "windows": 6,
+                "recall": 1.0
+              },
+              "exfil": {
+                "windows": 11,
+                "recall": 0.8182
+              },
+              "generated": {
+                "windows": 1,
+                "recall": 0.0
+              },
+              "privesc": {
+                "windows": 10,
+                "recall": 1.0
+              },
+              "recon": {
+                "windows": 11,
+                "recall": 0.5455
+              }
+            },
+            "runs_total": 16,
+            "runs_detected": 15,
+            "run_detection_rate": 0.9375,
+            "latency_median_windows": 0.0,
+            "latency_p90_windows": 0.0
+          },
+          "expected_false_alerts_per_day": {
+            "n_identities_measured": 5,
+            "active_days_measured": 15,
+            "windows_per_identity_per_day": 8.1067,
+            "fleet": {
+              "25": 1.0,
+              "100": 4.0,
+              "1000": 40.0
+            }
+          },
+          "val_pr_candidates_on_test": {
+            "val_p99": {
+              "precision": 0.9117647058823529,
+              "recall": 0.7948717948717948,
+              "f1": 0.8493150684931506,
+              "pr_auc": 0.7736939620341754,
+              "roc_auc": 0.9027918353576248,
+              "benign_fpr": 0.004934210526315789,
+              "threshold": -1.490253
+            },
+            "val_max_f1": {
+              "precision": 0.8611111111111112,
+              "recall": 0.7948717948717948,
+              "f1": 0.8266666666666667,
+              "pr_auc": 0.7736939620341754,
+              "roc_auc": 0.9027918353576248,
+              "benign_fpr": 0.008223684210526315,
+              "threshold": -1.498178
+            },
+            "val_prec90": {
+              "precision": 0.9583333333333334,
+              "recall": 0.5897435897435898,
+              "f1": 0.7301587301587301,
+              "pr_auc": 0.7736939620341754,
+              "roc_auc": 0.9027918353576248,
+              "benign_fpr": 0.001644736842105263,
+              "threshold": -1.230752
+            }
+          }
+        },
+        "lof": {
+          "threshold_p99": 8.379802,
+          "point": {
+            "precision": 0.625,
+            "recall": 0.1282,
+            "f1": 0.2128,
+            "pr_auc": 0.423,
+            "roc_auc": 0.8686,
+            "benign_fpr": 0.0049
+          },
+          "window_bootstrap_ci95": {
+            "precision": {
+              "mean": 0.6322,
+              "ci95": [
+                0.25,
+                1.0
+              ]
+            },
+            "recall": {
+              "mean": 0.1312,
+              "ci95": [
+                0.0303,
+                0.2564
+              ]
+            },
+            "f1": {
+              "mean": 0.2133,
+              "ci95": [
+                0.0526,
+                0.3848
+              ]
+            },
+            "pr_auc": {
+              "mean": 0.4305,
+              "ci95": [
+                0.2871,
+                0.5763
+              ]
+            },
+            "roc_auc": {
+              "mean": 0.8676,
+              "ci95": [
+                0.782,
+                0.9342
+              ]
+            },
+            "benign_fpr": {
+              "mean": 0.0049,
+              "ci95": [
+                0.0,
+                0.0114
+              ]
+            },
+            "valid_bootstraps": 1000
+          },
+          "user_cluster_bootstrap_ci95": {
+            "precision": {
+              "mean": 0.5957,
+              "ci95": [
+                0.1667,
+                0.9091
+              ]
+            },
+            "recall": {
+              "mean": 0.1334,
+              "ci95": [
+                0.0278,
+                0.2692
+              ]
+            },
+            "f1": {
+              "mean": 0.2143,
+              "ci95": [
+                0.0488,
+                0.3922
+              ]
+            },
+            "pr_auc": {
+              "mean": 0.4276,
+              "ci95": [
+                0.2565,
+                0.5479
+              ]
+            },
+            "roc_auc": {
+              "mean": 0.8678,
+              "ci95": [
+                0.815,
+                0.9211
+              ]
+            },
+            "benign_fpr": {
+              "mean": 0.005,
+              "ci95": [
+                0.0015,
+                0.009
+              ]
+            },
+            "valid_bootstraps": 999,
+            "n_users": 5
+          },
+          "per_kind_and_latency": {
+            "per_kind_recall": {
+              "evasion": {
+                "windows": 6,
+                "recall": 0.1667
+              },
+              "exfil": {
+                "windows": 11,
+                "recall": 0.0
+              },
+              "generated": {
+                "windows": 1,
+                "recall": 0.0
+              },
+              "privesc": {
+                "windows": 10,
+                "recall": 0.4
+              },
+              "recon": {
+                "windows": 11,
+                "recall": 0.0
+              }
+            },
+            "runs_total": 16,
+            "runs_detected": 4,
+            "run_detection_rate": 0.25,
+            "latency_median_windows": 0.0,
+            "latency_p90_windows": 0.7
+          },
+          "expected_false_alerts_per_day": {
+            "n_identities_measured": 5,
+            "active_days_measured": 15,
+            "windows_per_identity_per_day": 8.1067,
+            "fleet": {
+              "25": 1.0,
+              "100": 4.0,
+              "1000": 40.0
+            }
+          },
+          "val_pr_candidates_on_test": {
+            "val_p99": {
+              "precision": 0.625,
+              "recall": 0.1282051282051282,
+              "f1": 0.2127659574468085,
+              "pr_auc": 0.4229527826056129,
+              "roc_auc": 0.8685897435897437,
+              "benign_fpr": 0.004934210526315789,
+              "threshold": 8.379802
+            },
+            "val_max_f1": {
+              "precision": 0.3835616438356164,
+              "recall": 0.717948717948718,
+              "f1": 0.5,
+              "pr_auc": 0.4229527826056129,
+              "roc_auc": 0.8685897435897437,
+              "benign_fpr": 0.07401315789473684,
+              "threshold": 1.763788
+            },
+            "val_prec90": {
+              "precision": 1.0,
+              "recall": 0.10256410256410256,
+              "f1": 0.18604651162790697,
+              "pr_auc": 0.4229527826056129,
+              "roc_auc": 0.8685897435897437,
+              "benign_fpr": 0.0,
+              "threshold": 64.806462
+            }
+          }
+        }
+      },
+      "multi_seed": {
+        "isolation_forest": {
+          "precision": {
+            "mean": 0.6488,
+            "std": 0.1596
+          },
+          "recall": {
+            "mean": 0.2982,
+            "std": 0.06
+          },
+          "f1": {
+            "mean": 0.4013,
+            "std": 0.0728
+          },
+          "pr_auc": {
+            "mean": 0.4569,
+            "std": 0.1005
+          },
+          "roc_auc": {
+            "mean": 0.8332,
+            "std": 0.0409
+          },
+          "benign_fpr": {
+            "mean": 0.0121,
+            "std": 0.0077
+          },
+          "run_detection_rate": {
+            "mean": 0.45,
+            "std": 0.1019
+          },
+          "latency_median": {
+            "mean": 0.1,
+            "std": 0.255
+          }
+        },
+        "zscore": {
+          "precision": {
+            "mean": 0.9081,
+            "std": 0.0581
+          },
+          "recall": {
+            "mean": 0.869,
+            "std": 0.0899
+          },
+          "f1": {
+            "mean": 0.885,
+            "std": 0.0588
+          },
+          "pr_auc": {
+            "mean": 0.9162,
+            "std": 0.0609
+          },
+          "roc_auc": {
+            "mean": 0.9757,
+            "std": 0.0234
+          },
+          "benign_fpr": {
+            "mean": 0.0059,
+            "std": 0.004
+          },
+          "run_detection_rate": {
+            "mean": 0.9281,
+            "std": 0.0634
+          },
+          "latency_median": {
+            "mean": 0.0,
+            "std": 0.0
+          }
+        },
+        "ocsvm": {
+          "precision": {
+            "mean": 0.8526,
+            "std": 0.0568
+          },
+          "recall": {
+            "mean": 0.8528,
+            "std": 0.0876
+          },
+          "f1": {
+            "mean": 0.8494,
+            "std": 0.0532
+          },
+          "pr_auc": {
+            "mean": 0.8823,
+            "std": 0.0709
+          },
+          "roc_auc": {
+            "mean": 0.9683,
+            "std": 0.0198
+          },
+          "benign_fpr": {
+            "mean": 0.01,
+            "std": 0.005
+          },
+          "run_detection_rate": {
+            "mean": 0.9656,
+            "std": 0.0462
+          },
+          "latency_median": {
+            "mean": 0.0,
+            "std": 0.0
+          }
+        },
+        "lof": {
+          "precision": {
+            "mean": 0.708,
+            "std": 0.1408
+          },
+          "recall": {
+            "mean": 0.5398,
+            "std": 0.2641
+          },
+          "f1": {
+            "mean": 0.5904,
+            "std": 0.2309
+          },
+          "pr_auc": {
+            "mean": 0.6864,
+            "std": 0.1963
+          },
+          "roc_auc": {
+            "mean": 0.9333,
+            "std": 0.0389
+          },
+          "benign_fpr": {
+            "mean": 0.0123,
+            "std": 0.0056
+          },
+          "run_detection_rate": {
+            "mean": 0.6562,
+            "std": 0.2275
+          },
+          "latency_median": {
+            "mean": 0.075,
+            "std": 0.2385
+          }
+        }
+      }
+    }
+  },
+  "scenarios_12": {
+    "time": [
+      {
+        "scenario_id": "privesc-excessive-iam",
+        "category": "Privilege Escalation",
+        "actions_count": 5,
+        "call_count": 5,
+        "sensitive_count": 3,
+        "iam_change_count": 4,
+        "first_ip": 0.0,
+        "isolation_forest_score": 0.5684,
+        "isolation_forest_detected": false,
+        "zscore_score": 16.0944,
+        "zscore_detected": true,
+        "ocsvm_score": -0.1339,
+        "ocsvm_detected": true,
+        "lof_score": 31.3604,
+        "lof_detected": true
+      },
+      {
+        "scenario_id": "privesc-risky-trust",
+        "category": "Privilege Escalation",
+        "actions_count": 3,
+        "call_count": 3,
+        "sensitive_count": 0,
+        "iam_change_count": 0,
+        "first_ip": 0.0,
+        "isolation_forest_score": 0.5179,
+        "isolation_forest_detected": false,
+        "zscore_score": 4.9969,
+        "zscore_detected": true,
+        "ocsvm_score": -0.1935,
+        "ocsvm_detected": true,
+        "lof_score": 33.0551,
+        "lof_detected": true
+      },
+      {
+        "scenario_id": "privesc-passrole-ec2",
+        "category": "Privilege Escalation",
+        "actions_count": 3,
+        "call_count": 3,
+        "sensitive_count": 0,
+        "iam_change_count": 1,
+        "first_ip": 0.0,
+        "isolation_forest_score": 0.6269,
+        "isolation_forest_detected": true,
+        "zscore_score": 6.9315,
+        "zscore_detected": true,
+        "ocsvm_score": -0.0,
+        "ocsvm_detected": true,
+        "lof_score": 34.6045,
+        "lof_detected": true
+      },
+      {
+        "scenario_id": "privesc-policy-version",
+        "category": "Privilege Escalation",
+        "actions_count": 3,
+        "call_count": 3,
+        "sensitive_count": 0,
+        "iam_change_count": 3,
+        "first_ip": 0.0,
+        "isolation_forest_score": 0.6153,
+        "isolation_forest_detected": true,
+        "zscore_score": 13.8629,
+        "zscore_detected": true,
+        "ocsvm_score": -0.0,
+        "ocsvm_detected": true,
+        "lof_score": 41.481,
+        "lof_detected": true
+      },
+      {
+        "scenario_id": "resource-s3-public",
+        "category": "Resource Exposure",
+        "actions_count": 2,
+        "call_count": 2,
+        "sensitive_count": 0,
+        "iam_change_count": 0,
+        "first_ip": 1.0,
+        "isolation_forest_score": 0.5387,
+        "isolation_forest_detected": false,
+        "zscore_score": 10.0,
+        "zscore_detected": true,
+        "ocsvm_score": -1.4017,
+        "ocsvm_detected": true,
+        "lof_score": 1.4755,
+        "lof_detected": false
+      },
+      {
+        "scenario_id": "resource-s3-wildcard",
+        "category": "Resource Exposure",
+        "actions_count": 3,
+        "call_count": 3,
+        "sensitive_count": 0,
+        "iam_change_count": 0,
+        "first_ip": 0.0,
+        "isolation_forest_score": 0.5534,
+        "isolation_forest_detected": false,
+        "zscore_score": 2.6093,
+        "zscore_detected": false,
+        "ocsvm_score": -1.7144,
+        "ocsvm_detected": false,
+        "lof_score": 1.0213,
+        "lof_detected": false
+      },
+      {
+        "scenario_id": "resource-kms-unrestricted",
+        "category": "Resource Exposure",
+        "actions_count": 2,
+        "call_count": 2,
+        "sensitive_count": 0,
+        "iam_change_count": 0,
+        "first_ip": 0.0,
+        "isolation_forest_score": 0.6117,
+        "isolation_forest_detected": false,
+        "zscore_score": 9.9969,
+        "zscore_detected": true,
+        "ocsvm_score": -0.0,
+        "ocsvm_detected": true,
+        "lof_score": 40.4927,
+        "lof_detected": true
+      },
+      {
+        "scenario_id": "resource-ec2-ingress-ssh",
+        "category": "Resource Exposure",
+        "actions_count": 1,
+        "call_count": 1,
+        "sensitive_count": 0,
+        "iam_change_count": 0,
+        "first_ip": 1.0,
+        "isolation_forest_score": 0.6366,
+        "isolation_forest_detected": true,
+        "zscore_score": 10.0,
+        "zscore_detected": true,
+        "ocsvm_score": -0.0,
+        "ocsvm_detected": true,
+        "lof_score": 37.8083,
+        "lof_detected": true
+      },
+      {
+        "scenario_id": "lateral-compromised-dev",
+        "category": "Identity & Lateral Movement",
+        "actions_count": 3,
+        "call_count": 3,
+        "sensitive_count": 0,
+        "iam_change_count": 0,
+        "first_ip": 0.0,
+        "isolation_forest_score": 0.5561,
+        "isolation_forest_detected": false,
+        "zscore_score": 4.9969,
+        "zscore_detected": true,
+        "ocsvm_score": -0.1209,
+        "ocsvm_detected": true,
+        "lof_score": 26.1221,
+        "lof_detected": true
+      },
+      {
+        "scenario_id": "lateral-role-chaining",
+        "category": "Identity & Lateral Movement",
+        "actions_count": 4,
+        "call_count": 4,
+        "sensitive_count": 0,
+        "iam_change_count": 0,
+        "first_ip": 0.0,
+        "isolation_forest_score": 0.6844,
+        "isolation_forest_detected": true,
+        "zscore_score": 9.9969,
+        "zscore_detected": true,
+        "ocsvm_score": -0.0,
+        "ocsvm_detected": true,
+        "lof_score": 37.1249,
+        "lof_detected": true
+      },
+      {
+        "scenario_id": "lateral-create-access-key",
+        "category": "Identity & Lateral Movement",
+        "actions_count": 1,
+        "call_count": 1,
+        "sensitive_count": 1,
+        "iam_change_count": 1,
+        "first_ip": 0.0,
+        "isolation_forest_score": 0.6366,
+        "isolation_forest_detected": true,
+        "zscore_score": 9.9969,
+        "zscore_detected": true,
+        "ocsvm_score": -0.0,
+        "ocsvm_detected": true,
+        "lof_score": 37.8082,
+        "lof_detected": true
+      },
+      {
+        "scenario_id": "defense-evasion-cloudtrail",
+        "category": "Identity & Lateral Movement",
+        "actions_count": 3,
+        "call_count": 3,
+        "sensitive_count": 1,
+        "iam_change_count": 0,
+        "first_ip": 0.0,
+        "isolation_forest_score": 0.5892,
+        "isolation_forest_detected": false,
+        "zscore_score": 6.9315,
+        "zscore_detected": true,
+        "ocsvm_score": -0.0937,
+        "ocsvm_detected": true,
+        "lof_score": 25.7328,
+        "lof_detected": true
+      }
+    ],
+    "identity": [
+      {
+        "scenario_id": "privesc-excessive-iam",
+        "category": "Privilege Escalation",
+        "actions_count": 5,
+        "call_count": 5,
+        "sensitive_count": 3,
+        "iam_change_count": 4,
+        "first_ip": 0.0,
+        "isolation_forest_score": 0.5729,
+        "isolation_forest_detected": false,
+        "zscore_score": 16.0944,
+        "zscore_detected": true,
+        "ocsvm_score": -0.7578,
+        "ocsvm_detected": true,
+        "lof_score": 1.8845,
+        "lof_detected": false
+      },
+      {
+        "scenario_id": "privesc-risky-trust",
+        "category": "Privilege Escalation",
+        "actions_count": 3,
+        "call_count": 3,
+        "sensitive_count": 0,
+        "iam_change_count": 0,
+        "first_ip": 0.0,
+        "isolation_forest_score": 0.5355,
+        "isolation_forest_detected": false,
+        "zscore_score": 5.0,
+        "zscore_detected": true,
+        "ocsvm_score": -1.8187,
+        "ocsvm_detected": false,
+        "lof_score": 1.003,
+        "lof_detected": false
+      },
+      {
+        "scenario_id": "privesc-passrole-ec2",
+        "category": "Privilege Escalation",
+        "actions_count": 3,
+        "call_count": 3,
+        "sensitive_count": 0,
+        "iam_change_count": 1,
+        "first_ip": 0.0,
+        "isolation_forest_score": 0.6288,
+        "isolation_forest_detected": false,
+        "zscore_score": 6.9315,
+        "zscore_detected": true,
+        "ocsvm_score": -1.0453,
+        "ocsvm_detected": true,
+        "lof_score": 1.5266,
+        "lof_detected": false
+      },
+      {
+        "scenario_id": "privesc-policy-version",
+        "category": "Privilege Escalation",
+        "actions_count": 3,
+        "call_count": 3,
+        "sensitive_count": 0,
+        "iam_change_count": 3,
+        "first_ip": 0.0,
+        "isolation_forest_score": 0.6352,
+        "isolation_forest_detected": false,
+        "zscore_score": 13.8629,
+        "zscore_detected": true,
+        "ocsvm_score": -0.945,
+        "ocsvm_detected": true,
+        "lof_score": 1.4094,
+        "lof_detected": false
+      },
+      {
+        "scenario_id": "resource-s3-public",
+        "category": "Resource Exposure",
+        "actions_count": 2,
+        "call_count": 2,
+        "sensitive_count": 0,
+        "iam_change_count": 0,
+        "first_ip": 1.0,
+        "isolation_forest_score": 0.5855,
+        "isolation_forest_detected": false,
+        "zscore_score": 10.0,
+        "zscore_detected": true,
+        "ocsvm_score": -1.406,
+        "ocsvm_detected": true,
+        "lof_score": 1.353,
+        "lof_detected": false
+      },
+      {
+        "scenario_id": "resource-s3-wildcard",
+        "category": "Resource Exposure",
+        "actions_count": 3,
+        "call_count": 3,
+        "sensitive_count": 0,
+        "iam_change_count": 0,
+        "first_ip": 0.0,
+        "isolation_forest_score": 0.588,
+        "isolation_forest_detected": false,
+        "zscore_score": 3.6045,
+        "zscore_detected": false,
+        "ocsvm_score": -1.7065,
+        "ocsvm_detected": false,
+        "lof_score": 1.1358,
+        "lof_detected": false
+      },
+      {
+        "scenario_id": "resource-kms-unrestricted",
+        "category": "Resource Exposure",
+        "actions_count": 2,
+        "call_count": 2,
+        "sensitive_count": 0,
+        "iam_change_count": 0,
+        "first_ip": 0.0,
+        "isolation_forest_score": 0.6356,
+        "isolation_forest_detected": false,
+        "zscore_score": 10.0,
+        "zscore_detected": true,
+        "ocsvm_score": -1.2905,
+        "ocsvm_detected": true,
+        "lof_score": 1.2476,
+        "lof_detected": false
+      },
+      {
+        "scenario_id": "resource-ec2-ingress-ssh",
+        "category": "Resource Exposure",
+        "actions_count": 1,
+        "call_count": 1,
+        "sensitive_count": 0,
+        "iam_change_count": 0,
+        "first_ip": 1.0,
+        "isolation_forest_score": 0.6508,
+        "isolation_forest_detected": true,
+        "zscore_score": 10.0,
+        "zscore_detected": true,
+        "ocsvm_score": -1.1965,
+        "ocsvm_detected": true,
+        "lof_score": 2.4546,
+        "lof_detected": false
+      },
+      {
+        "scenario_id": "lateral-compromised-dev",
+        "category": "Identity & Lateral Movement",
+        "actions_count": 3,
+        "call_count": 3,
+        "sensitive_count": 0,
+        "iam_change_count": 0,
+        "first_ip": 0.0,
+        "isolation_forest_score": 0.5727,
+        "isolation_forest_detected": false,
+        "zscore_score": 5.0,
+        "zscore_detected": true,
+        "ocsvm_score": -1.753,
+        "ocsvm_detected": false,
+        "lof_score": 1.1203,
+        "lof_detected": false
+      },
+      {
+        "scenario_id": "lateral-role-chaining",
+        "category": "Identity & Lateral Movement",
+        "actions_count": 4,
+        "call_count": 4,
+        "sensitive_count": 0,
+        "iam_change_count": 0,
+        "first_ip": 0.0,
+        "isolation_forest_score": 0.6923,
+        "isolation_forest_detected": true,
+        "zscore_score": 10.0,
+        "zscore_detected": true,
+        "ocsvm_score": -0.9409,
+        "ocsvm_detected": true,
+        "lof_score": 1.5219,
+        "lof_detected": false
+      },
+      {
+        "scenario_id": "lateral-create-access-key",
+        "category": "Identity & Lateral Movement",
+        "actions_count": 1,
+        "call_count": 1,
+        "sensitive_count": 1,
+        "iam_change_count": 1,
+        "first_ip": 0.0,
+        "isolation_forest_score": 0.6508,
+        "isolation_forest_detected": true,
+        "zscore_score": 10.0,
+        "zscore_detected": true,
+        "ocsvm_score": -1.2024,
+        "ocsvm_detected": true,
+        "lof_score": 2.4509,
+        "lof_detected": false
+      },
+      {
+        "scenario_id": "defense-evasion-cloudtrail",
+        "category": "Identity & Lateral Movement",
+        "actions_count": 3,
+        "call_count": 3,
+        "sensitive_count": 1,
+        "iam_change_count": 0,
+        "first_ip": 0.0,
+        "isolation_forest_score": 0.5931,
+        "isolation_forest_detected": false,
+        "zscore_score": 6.9315,
+        "zscore_detected": true,
+        "ocsvm_score": -1.2271,
+        "ocsvm_detected": true,
+        "lof_score": 1.4088,
+        "lof_detected": false
+      }
+    ]
+  },
+  "real_unlabelled_flaws": {
+    "time": {
+      "isolation_forest": {
+        "windows": 43847,
+        "alert_rate": 0.1846
+      },
+      "zscore": {
+        "windows": 43847,
+        "alert_rate": 0.1847
+      },
+      "ocsvm": {
+        "windows": 43847,
+        "alert_rate": 0.3421
+      },
+      "lof": {
+        "windows": 43847,
+        "alert_rate": 0.7356
+      }
+    },
+    "identity": {
+      "isolation_forest": {
+        "windows": 43847,
+        "alert_rate": 0.0699
+      },
+      "zscore": {
+        "windows": 43847,
+        "alert_rate": 0.1818
+      },
+      "ocsvm": {
+        "windows": 43847,
+        "alert_rate": 0.297
+      },
+      "lof": {
+        "windows": 43847,
+        "alert_rate": 0.6985
+      }
+    }
+  }
+}

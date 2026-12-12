@@ -28,7 +28,11 @@ sys.path.insert(0, os.getcwd())
 
 # Third-party numerical/metrics libraries.
 import numpy as np
-from sklearn.metrics import average_precision_score, precision_recall_fscore_support
+from sklearn.metrics import (
+    average_precision_score,
+    precision_recall_fscore_support,
+    roc_auc_score,
+)
 
 # Internal training helpers and leakage-free split generator.
 from backend.ml_engine.trainer import prepare_controlled_splits
@@ -97,21 +101,22 @@ def main() -> None:
                     r,
                     f,
                     average_precision_score(y, s),
+                    roc_auc_score(y, s) if len(np.unique(y)) == 2 else 0.0,
                     float((s_te[k] > thr[k]).mean()),
                 )
             )
         print("seed", seed, "done", flush=True)
 
-    head = "| Detector | Precision | Recall | F1 | PR-AUC | Benign false-alarm rate |"
+    head = "| Detector | Precision | Recall | F1 | PR-AUC | ROC-AUC | Benign false-alarm rate |"
     lines = [
         f"Controlled {args.attack_mode} synthetic benchmark ({args.split_mode} split), {args.seeds} seeds, mean +/- standard deviation",
         "",
         head,
-        "| --- | --- | --- | --- | --- | --- |",
+        "| --- | --- | --- | --- | --- | --- | --- |",
     ]
     for k, n in NAMES.items():
         a = np.array(rows[k])
-        cells = ["{:.3f} +/- {:.3f}".format(a[:, i].mean(), a[:, i].std()) for i in range(5)]
+        cells = ["{:.3f} +/- {:.3f}".format(a[:, i].mean(), a[:, i].std()) for i in range(6)]
         lines.append("| " + n + " | " + " | ".join(cells) + " |")
 
     if args.output:
