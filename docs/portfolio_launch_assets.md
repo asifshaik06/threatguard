@@ -51,7 +51,7 @@ ThreatGuard solves these challenges through an end-to-end 10-stage defense-in-de
 
 The entire system runs locally against an offline Moto AWS simulator (IAM, S3, CloudTrail, EC2, EBS, STS) on localhost:5000, allowing complete reproducible testing without cloud bills, and supports live AWS integration via strict safety guards.
 
-The full codebase, architecture documentation, 287 automated tests, and guided viva demonstration are publicly available on GitHub:
+The full codebase, architecture documentation, 304 automated tests, and guided viva demonstration are publicly available on GitHub:
 https://github.com/asifshaik06/threatguard
 
 I would welcome technical feedback from cloud architects, security engineers, and DevOps professionals.
@@ -69,7 +69,7 @@ I would welcome technical feedback from cloud architects, security engineers, an
 - Developed a deterministic IAM capability graph using NetworkX to identify multi-hop privilege escalation paths (e.g., 3-hop escalation to AdministratorAccess) and quantify transitive blast radius across cloud assets.
 - Implemented streaming sliding-window feature extraction (12 behavioral dimensions) and calibrated an Isolation Forest detector (tau = 0.610) with custom Tree-Path XAI attribution, achieving explainable detection without third-party blackbox dependencies.
 - Designed a human-in-the-loop remediation workflow with side-by-side policy diffs, independent two-phase closed-loop verification (PASS/PARTIAL/FAIL), snapshot rollback, and a SHA-256 hash-chained SQLite WAL ledger.
-- Authored a comprehensive testing and validation suite of 287 automated pytest tests, secret scanning hooks, and strict WCAG AA accessible frontend interfaces.
+- Authored a comprehensive testing and validation suite of 304 automated pytest tests, secret scanning hooks, and strict WCAG AA accessible frontend interfaces.
 
 ### B. Portfolio Website Paragraph
 
@@ -81,7 +81,7 @@ ThreatGuard is an open-source, evidence-driven cloud threat detection and postur
 
 ```markdown
 ThreatGuard — AI-Based Cloud Security Monitoring and Threat Detection System
-An evidence-driven cloud security operations platform featuring NetworkX IAM privilege escalation pathfinding, calibrated Isolation Forest anomaly detection with Tree-Path explainability, human-approved remediation with independent post-fix verification, and a tamper-evident SHA-256 audit ledger. Tested with 287 automated pytest tests and compatible with local Moto AWS emulation and live cloud environments.
+An evidence-driven cloud security operations platform featuring NetworkX IAM privilege escalation pathfinding, calibrated Isolation Forest anomaly detection with Tree-Path explainability, human-approved remediation with independent post-fix verification, and a tamper-evident SHA-256 audit ledger. Tested with 304 automated pytest tests and compatible with local Moto AWS emulation and live cloud environments.
 ```
 
 ---
@@ -94,7 +94,7 @@ An evidence-driven cloud security operations platform featuring NetworkX IAM pri
 2. **Deterministic Graph Intelligence for Multi-Hop IAM Paths**: Rather than relying on static syntax linters, ThreatGuard models AWS IAM policies as a directed multigraph in NetworkX. It evaluates AssumeRole trust policies, attached managed policies, and condition keys to discover transitive privilege escalation paths (e.g. `user/intern-dev` -> `role/dev-role` -> `role/cicd-deployer` -> `role/admin-role`).
 3. **Calibrated Machine Learning with Native Explainability**: Instead of importing a standard classifier and reporting arbitrary accuracy, ThreatGuard implements a 12-feature streaming behavioral pipeline, establishes an empirically calibrated threshold $\tau = 0.610$ against controlled synthetic benchmarks, and computes exact feature attribution via Tree-Path Information Gain without external blackbox dependencies.
 4. **Cryptographic Non-Repudiation**: State-mutating actions, findings, approvals, and verification timestamps are chained in an append-only SQLite WAL ledger using SHA-256 block hashing ($H_n = \text{SHA-256}(H_{n-1} \parallel \text{payload}_n)$), allowing instantaneous mathematical validation of ledger integrity.
-5. **Engineering Rigor**: 287 passing automated pytest tests, zero hardcoded cloud credentials, strict pre-commit secret scanning, full WCAG AA contrast compliance, zero emoji policy enforcement, and complete offline Moto simulation reproducibility.
+5. **Engineering Rigor**: 304 passing automated pytest tests, zero hardcoded cloud credentials, strict pre-commit secret scanning, full WCAG AA contrast compliance, and complete offline Moto simulation reproducibility.
 
 ---
 

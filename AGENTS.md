@@ -4,18 +4,7 @@ This document specifies mandatory conventions and operational rules for AI assis
 
 ---
 
-## 1. Strict Emoji Prohibition Convention
-
-**Never introduce emoji characters anywhere in ThreatGuard source code, frontend, backend, documentation, tests, assets, configuration or GitHub-facing files.**
-
-- **Zero Tolerance:** No Unicode emoji characters (emoticons, pictographs, transport symbols, dingbats, or variation selectors) are permitted in any repository file.
-- **UI Elements:** Use clean, professional monochrome SVG icons or CSS indicators where visual cues are required.
-- **Labels and Badges:** Use concise textual badges (for example, `[ADMIN]`, `[SENSITIVE]`, `[ESCALATION]`, `[STANDARD]`, `[PASS]`, `[FAIL]`) rather than decorative symbols.
-- **Technical Symbols:** Standard ASCII punctuation and legitimate technical notation (such as mathematical formulas in LaTeX, directional arrows `→`, and breadcrumb dots `·`) are acceptable when structurally necessary, but decorative emoji glyphs must never be introduced.
-
----
-
-## 2. Architecture and Safety Invariants
+## 1. Architecture and Safety Invariants
 
 - **Default Offline Emulation:** The platform operates against a local Moto AWS simulator on `http://127.0.0.1:5000`.
 - **Live AWS Safety Guards:** Live AWS operations require explicit opt-in via environment flags (`CG_ALLOW_LIVE_SETUP=1`). Never bypass safety checks or hardcode cloud credentials.
@@ -25,7 +14,7 @@ This document specifies mandatory conventions and operational rules for AI assis
 
 ---
 
-## 3. Git and Repository Safety Rules
+## 2. Git and Repository Safety Rules
 
 - **Branch Isolation:** Perform all feature and bug-fix development on designated feature branches.
 - **No Unapproved Operations:** Never commit, push to remote repositories, or merge branches without explicit user approval.
@@ -35,10 +24,9 @@ This document specifies mandatory conventions and operational rules for AI assis
 
 ---
 
-## 4. Verification and Testing Standards
+## 3. Verification and Testing Standards
 
 Before proposing or finalizing any change:
-1. Run the Unicode emoji audit scanner across the repository to verify zero emoji code points.
-2. Run the test suite: `pytest tests/ -q` (all tests must pass).
-3. Run the secret scanner: `python scripts/gitleaks_precommit.py`.
-4. Run `git diff --check` to confirm clean formatting without trailing whitespace or merge artifacts.
+1. Run the test suite: `pytest tests/ -q` (all tests must pass).
+2. Run the secret scanner: `python scripts/gitleaks_precommit.py`.
+3. Run `git diff --check` to confirm clean formatting without trailing whitespace or merge artifacts.

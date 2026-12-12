@@ -1,10 +1,10 @@
 # ThreatGuard – AI-Based Cloud Security Monitoring and Threat Detection System
 
-**AI-Based Cloud Security Monitoring, IAM Attack-Path Intelligence, and Verified Incident Response**
+**AI-Based Cloud Security Monitoring, IAM Attack-Path Intelligence, FinOps Cost Analysis, and Verified Remediation**
 
-ThreatGuard is an enterprise-grade cloud security operations and posture management platform designed for Amazon Web Services (AWS) architectures. It combines deterministic Center for Internet Security (CIS) compliance checking with unsupervised machine learning anomaly detection, calculates multi-hop identity privilege escalation graphs, explains detections through decision-tree feature attribution, and enforces human-in-the-loop remediations that are independently verified against live infrastructure.
+ThreatGuard (originally prototyped under the working name **CloudGuardian**, reflected in the `C:\cloudguardian` repository directory, `CG_*` environment variables, `.cg_key`, `cg_audit.db`, and `cg_session`) is a cloud security operations, posture management, and FinOps cost-intelligence platform designed around Amazon Web Services (AWS) API semantics. It combines deterministic security rule checks with unsupervised machine learning anomaly detection, builds a directed IAM capability graph (`networkx.DiGraph`) to enumerate multi-hop privilege escalation paths, surfaces heuristic feature attributions for flagged alerts, and enforces human-in-the-loop (HITL) approvals with independent post-remediation state checks.
 
-The platform operates in an isolated environment using a local AWS emulator (`moto`), eliminating external cloud infrastructure costs while providing deterministic reproducibility for security engineers, cloud architects, and security operations teams.
+By default, the platform operates against a local AWS emulator (`moto` on port `5000`), avoiding external cloud bills while providing reproducible testing for security engineers, evaluators, and students. Optional live-AWS read/check mode (`CG_LIVE_AWS=1`) exists behind explicit safety guards (`CG_ALLOW_LIVE_SETUP=1` for setup; live FinOps mutations remain blocked).
 
 ---
 
@@ -73,29 +73,29 @@ Enterprise cloud security operations face four fundamental operational challenge
 
 ## 3. Project Objectives
 
-- **Deliver Transparent Anomaly Detection:** Implement calibrated unsupervised machine learning to detect behavioral deviations in CloudTrail management events while providing mathematically grounded feature attribution for every detection.
-- **Model Identity Relationships Graphically:** Construct an in-memory directed multigraph of all IAM principals, permissions, and trust relationships to identify transitive privilege escalation vectors before attackers exploit them.
-- **Enforce Verified Remediation:** Implement a human-in-the-loop approval workflow where remediation actions are verified through direct cloud state probing rather than execution assumptions.
-- **Guarantee Audit Integrity:** Maintain a tamper-evident audit ledger using cryptographic hash chaining to provide mathematically verifiable proof of operational history.
-- **Provide Safe Offline Operation:** Execute entirely against local cloud emulation to enable safe, reproducible testing without cloud vendor costs or credential exposure.
+- **Deliver Transparent Anomaly Detection:** Implement calibrated unsupervised machine learning to detect behavioral deviations in CloudTrail management events while providing heuristic feature-contribution explanations for flagged windows.
+- **Model Identity Relationships Graphically:** Construct an in-memory directed capability graph (`networkx.DiGraph`) of IAM principals, policies, and cloud resources to identify transitive privilege escalation paths before exploitation.
+- **Enforce Verified Remediation:** Implement a human-in-the-loop approval workflow where remediation outcomes are verified by re-querying active Moto/AWS state or re-analyzing the scenario graph rather than trusting execution status alone.
+- **Guarantee Tamper-Evident Auditability:** Maintain a tamper-evident SHA-256 hash-chained SQLite audit ledger to detect partial row modification or deletion.
+- **Provide Safe Offline Operation:** Execute by default against local Moto cloud emulation (`http://127.0.0.1:5000`) to enable reproducible testing without cloud vendor costs or credential exposure.
 
 ---
 
 ## 4. Key Features
 
-- **Hybrid Detection Pipeline:** Integrates deterministic CIS AWS Foundation Benchmark rule scanning with statistical and machine learning anomaly detection engines.
-- **Calibrated Isolation Forest:** An unsupervised ensemble of 200 isolation trees calibrated to a 1.0% baseline false positive rate ($\tau = 0.610$) on 12-dimensional temporal feature vectors.
-- **Tree-Path Information Gain Attribution:** Calculates the exact decision-tree split contribution for each feature along the isolation path, explaining detections without external black-box approximations.
-- **NetworkX IAM Attack Graph:** Directed multigraph modeling of IAM users, roles, policies, and AWS service boundaries with cycle-safe pathfinding and blast-radius quantification.
-- **Closed-Loop Remediation:** Enforces four distinct remediation phases (`Pending` -> `Approved` -> `Applied` -> `Verified [PASS]`) with pre-remediation and post-remediation configuration diffs.
-- **Independent State Verification:** Post-remediation verification queries cloud APIs directly to prove vulnerability elimination before updating posture state.
-- **Atomic 1-Click Rollback:** Automatically captures pre-remediation configurations to allow instant state reversal with cryptographic logging.
-- **Tamper-Evident SHA-256 Ledger:** SQLite-backed audit log linked with SHA-256 hash chaining, enabling dynamic mathematical verification of chain integrity.
-- **Attack Simulation Lab:** Built-in scenario execution engine allowing operators to simulate real attack chains and evaluate custom IAM policies in an isolated sandbox.
-- **Cost Intelligence and AWS Optimization:** Evaluates simulated AWS infrastructure (`EC2`, `EBS`, `S3`, `IAM`, `CloudTrail`, `STS`) against a configurable local pricing dataset (`backend/cost/pricing_dataset.json`) to produce resource-level cost estimates, explicit status indicators, and optimization findings with deduplicated savings.
-- **In-Dashboard Cost Optimization Reports:** Generates structured 11-section reports and plain-text narratives persisted in SQLite (`cost_reports`), paired with a compact collapsible Report History bar above a full-width Report Detail view (no external PDF/CSV export endpoints).
-- **Operator-Controlled FinOps Demo Scenario:** Optional, idempotent Moto scenario inside Simulation Lab (`#lab`) provisioning tagged EC2 instances, attached/unattached EBS volumes, and populated S3 buckets with full lifecycle reset support while preserving baseline `safe_setup()` resources.
-- **High-Resolution Responsive SOC Dashboard:** Single-page interface featuring 2X supersampled Canvas graphics, native vector SVG charts, and responsive layouts verified across desktop, laptop, tablet, and mobile viewports.
+- **Hybrid Detection Pipeline:** Combines deterministic security checks (`s3`, `ct`, `sg` mapped to CIS AWS Foundation Benchmark references) with an unsupervised behavioral ML detector (`key`) and statistical/ML evaluation baselines.
+- **Calibrated Isolation Forest:** An unsupervised ensemble of 200 isolation trees (`IsolationForest(n_estimators=200, random_state=0)`) trained on benign synthetic 5-minute windows and calibrated at the 99th percentile of benign validation scores ($\tau \approx 0.610$, exact `0.6099879146769269`) across 12 temporal features.
+- **Tree-Path Information Gain Attribution:** Custom lightweight heuristic traversing the Isolation Forest estimator trees to estimate feature contributions (with standardized Z-score fallback), avoiding third-party C/SHAP dependencies.
+- **NetworkX IAM Attack Graph:** Directed graph (`nx.DiGraph`) modeling IAM users, roles, groups, policies, and cloud resources (`S3`, `EC2`, `KMS`) with bounded simple-path enumeration (`nx.all_simple_paths`), deterministic `PolicyEvaluator` classification (`CONFIRMED`, `POTENTIAL`, `BLOCKED`, `UNVERIFIED`), and heuristic blast-radius scoring.
+- **Closed-Loop Remediation:** Tracks remediation tasks across `Pending`, `Approved`, `In Progress`, `Applied`, `Verified`, `Failed`, and `Rolled Back` states with pre-remediation configuration snapshots (`before_config`) and expected target states (`after_config`).
+- **Independent State Verification:** Post-remediation verification queries active Moto/AWS APIs (or re-runs scenario graph analysis) to return `PASS`, `PARTIAL`, `FAIL`, or `UNVERIFIED` before updating posture state or crediting realized FinOps savings.
+- **Snapshot-Gated Configuration Rollback:** Reverts core rule fixes (`R`) after verifying a 12-character SHA-256 configuration fingerprint (`after_ver`) has not drifted (no cross-resource ACID transaction guarantees; deleted FinOps EBS volumes are not restored by rollback).
+- **Tamper-Evident SHA-256 Ledger:** SQLite-backed (`WAL` mode) audit log linked with SHA-256 hash chaining (`SHA256(prev_hash || entry_text)`), providing dynamic integrity verification against row tampering.
+- **Attack Simulation Lab:** Built-in scenario execution engine with 12 predefined IAM/resource scenarios running in isolated in-memory graphs plus an IAM Policy Workbench.
+- **Cost Intelligence and AWS Optimization:** Evaluates active Moto/AWS inventory (`EC2`, `EBS`, `S3`, `IAM`, `CloudTrail`, `STS`) against a configurable local pricing dataset (`backend/cost/pricing_dataset.json`) to produce resource-level cost estimates, explicit status indicators, and deduplicated optimization findings (`confirmed` vs. `inferred`).
+- **In-Dashboard Cost Optimization Reports:** Generates structured 11-section reports and plain-text narratives persisted in SQLite (`cost_reports`), paired with a collapsible Report History bar above a full-width Report Detail view (no external PDF/CSV export endpoints).
+- **Operator-Controlled FinOps Demo Scenario:** Optional, idempotent Moto scenario inside Simulation Lab (`#lab`) provisioning tagged EC2 instances, attached/unattached EBS volumes, and populated S3 buckets with selective reset support while preserving baseline `safe_setup()` resources.
+- **Responsive SOC & FinOps Dashboard:** Single-page interface featuring Apache ECharts (`6.1.0`) visualizations and responsive layouts across desktop, laptop, tablet, and mobile viewports.
 
 ---
 
@@ -106,18 +106,18 @@ ThreatGuard is structured into five operational stages:
 ```mermaid
 flowchart TD
     subgraph INGESTION["1. Telemetry Ingestion and Emulation"]
-        MOTO["Moto AWS Simulator (Port 5000)<br>Emulates S3, IAM, EC2, CloudTrail, STS"]
-        PROBES["Boto3 SDK Probes and Collectors"]
-        REPLAY["CloudTrail Telemetry Replay Engine"]
+        MOTO["Moto AWS Simulator (Port 5000)<br/>Emulates S3, IAM, EC2, CloudTrail, STS"]
+        PROBES["Boto3 SDK Probes and Collectors<br/>(backend/aws_guard.py)"]
+        REPLAY["CloudTrail Telemetry Replay Engine<br/>(backend/replay.py)"]
         MOTO --> PROBES
         REPLAY --> PROBES
     end
 
     subgraph DETECTION["2. Hybrid Detection Pipeline"]
-        CIS["CIS Benchmark Rule Scanner<br>(S3, CloudTrail, Security Groups, IAM)"]
-        AGG["Temporal 12-Feature Window Aggregator<br>(5-Minute Sliding Identity Windows)"]
-        IFOREST["Isolation Forest (200 Trees)<br>Calibrated Threshold Tau = 0.610"]
-        BENCH["Multi-Model Evaluation Benchmark<br>(LOF, One-Class SVM, Z-Score)"]
+        CIS["CIS Rule Scanner<br/>(S3 PAB, CloudTrail, EC2 SG)"]
+        AGG["Streaming 12-Feature Aggregator<br/>(5-Min Identity Windows)"]
+        IFOREST["Isolation Forest (200 Trees)<br/>Calibrated Threshold Tau = 0.610"]
+        BENCH["Offline Evaluation Baselines<br/>(LOF, One-Class SVM, Z-Score)"]
         PROBES --> CIS
         PROBES --> AGG
         AGG --> IFOREST
@@ -125,10 +125,10 @@ flowchart TD
     end
 
     subgraph GRAPH_XAI["3. Graph Intelligence and Explainable AI"]
-        NX["NetworkX IAM Capability Graph<br>(Directed Multigraph)"]
-        PATHS["Cycle-Safe DFS Pathfinding<br>(Privilege Escalation Chains)"]
-        BLAST["Dynamic Blast-Radius Quantification"]
-        XAI["Tree-Path Information Gain Attribution<br>(Mathematical Decision Contributions)"]
+        NX["NetworkX IAM Capability Graph<br/>(Directed Graph: nx.DiGraph)"]
+        PATHS["Bounded Simple-Path Enumeration<br/>(find_escalation_paths + PolicyEvaluator)"]
+        BLAST["Heuristic Blast-Radius Scoring<br/>(backend/graph/blast_radius.py)"]
+        XAI["Tree-Path Information Gain Heuristic<br/>(backend/ml_engine/xai.py)"]
         CIS --> NX
         PROBES --> NX
         NX --> PATHS
@@ -137,11 +137,11 @@ flowchart TD
     end
 
     subgraph RESPONSE["4. Incident Response and Closed-Loop Remediation"]
-        ALERTS["SOC Alerts Console<br>(Status Lifecycle and Escalation)"]
-        INCIDENTS["Incident Workspace<br>(Evidence Snapshot Preservation)"]
-        HITL["Human-in-the-Loop Operator Authorization Gate"]
-        VERIFY["Independent Post-Remediation Cloud Verifier<br>(Probes Live Infrastructure)"]
-        ROLLBACK["1-Click Atomic State Rollback Engine"]
+        ALERTS["SOC Alerts Console<br/>(AlertStatus Lifecycle and Escalation)"]
+        INCIDENTS["Incident Workspace<br/>(6-Stage Lifecycle & Evidence Snapshots)"]
+        HITL["Operator Approval & Auth Gate<br/>(SOCStore & @require_auth)"]
+        VERIFY["Independent Post-Fix Verifier<br/>(Probes Active Moto/AWS State)"]
+        ROLLBACK["Snapshot-Gated Config Rollback<br/>(Core Rules & Fingerprint Check)"]
         CIS --> ALERTS
         IFOREST --> ALERTS
         PATHS --> ALERTS
@@ -152,15 +152,15 @@ flowchart TD
     end
 
     subgraph AUDIT["5. Cryptographic Governance and Posture"]
-        POSTURE["Authoritative Posture Score (0-100%)<br>(Severity-Weighted Risk Deductions)"]
-        LEDGER["Tamper-Evident SHA-256 Hash-Chained Ledger<br>(Cryptographic Verification)"]
+        POSTURE["Project Posture Metric (0-100%)<br/>(Severity-Weighted Deductions)"]
+        LEDGER["Tamper-Evident SHA-256 Ledger<br/>(SQLite WAL Hash Chain)"]
         VERIFY --> POSTURE
         VERIFY --> LEDGER
         ROLLBACK --> LEDGER
     end
 ```
 
-In parallel with security detection, the **Cost Intelligence & FinOps Pipeline** (`backend/cost/`) queries the active Moto/AWS clients, maps observed resources onto the versioned pricing configuration, synthesizes classified optimization findings (`confirmed` vs `inferred`), routes approved cost actions (`FIN-*`) through the shared HITL remediation verifier, and snapshots immutable 11-section reports to SQLite.
+In parallel with security detection, the **Cost Intelligence & FinOps Pipeline** (`backend/cost/`) queries the active Moto/AWS clients, maps observed resources onto the versioned pricing configuration (`pricing_dataset.json`), synthesizes classified optimization findings (`confirmed` vs. `inferred`), routes approved cost actions (`FIN-*`) through the shared `SOCStore` HITL remediation verifier, and snapshots 11-section reports to SQLite.
 
 ---
 
@@ -172,33 +172,33 @@ In parallel with security detection, the **Cost Intelligence & FinOps Pipeline**
 | **Frontend Architecture**| HTML5 / CSS3 / JavaScript | ES6+ / Native | Responsive single-page SOC and FinOps interface, reactive view controllers, modal dialogs |
 | **Cloud Simulation** | Moto | 5.2.5 | Local standalone AWS emulator providing EC2, EBS, S3, IAM, CloudTrail, and STS |
 | **AWS SDK** | Boto3 / Botocore | 1.43.126 | Resource configuration probing, FinOps inventory collection, and independent remediation verification |
-| **Graph Modeling** | NetworkX | 3.7 | In-memory directed multigraph analysis, pathfinding, and blast radius |
+| **Graph Modeling** | NetworkX | 3.7 | In-memory directed graph (`nx.DiGraph`) analysis, simple-path escalation tracing, and blast radius |
 | **Machine Learning** | Scikit-Learn / Joblib | 1.9.1 / 1.6.0 | Isolation Forest, Local Outlier Factor, One-Class SVM, model artifact persistence |
 | **Data Validation** | Pydantic | 2.14.3 | Declarative schema validation, event models, and scenario definitions |
 | **Numerical Computing** | NumPy / SciPy / Pandas | 2.5.4 / 1.18.1 / 3.1.1 | Feature aggregation, matrix math, statistical threshold calibration |
-| **Data Visualization** | Apache ECharts | 6.1.0 | Vector SVG charts and 2X supersampled Canvas timelines, attack graphs, and spend breakdowns |
-| **Data Persistence** | SQLite (WAL mode) | 3.x | SOC store, incident records, immutable `cost_reports` snapshots, and SHA-256 audit ledger |
-| **Testing and Security**| Pytest / Secret & Quality Scripts | 9.2.0 | 287-test automated regression suite, emoji audit, secret scanning, and Gitleaks pre-commit integration |
+| **Data Visualization** | Apache ECharts | 6.1.0 | Interactive Canvas/SVG telemetry timelines, IAM attack graphs, and FinOps spend breakdowns |
+| **Data Persistence** | SQLite (WAL mode) | 3.x | Immutable `cost_reports` snapshots and SHA-256 hash-chained audit ledger (`SOCStore` state is in-memory) |
+| **Testing and Security**| Pytest / Secret & Quality Scripts | 9.2.0 | 304-test regression suite across 32 test modules, secret scanning, and Gitleaks pre-commit integration |
 
 ---
 
 ## 7. Project Directory Structure
 
 ```
-threatguard/
-|-- app.py                      # Flask entry point and lifecycle orchestration
-|-- requirements.txt            # Core Python dependencies
+cloudguardian/                  # Local repository root (ThreatGuard application)
+|-- app.py                      # Flask entry point, rule registry R, and background workers
+|-- requirements.txt            # Pinned Python dependencies
 |-- AGENTS.md                   # Operational guidelines and safety invariants
 |-- .env.example                # Environment configuration template
-|-- .pre-commit-config.yaml     # Pre-commit secret scanning hooks
+|-- .pre-commit-config.yaml     # Pre-commit Gitleaks secret scanning hook
 |-- backend/                    # Core backend service modules
-|   |-- aws_guard.py            # Local Moto endpoint isolation and lockout
-|   |-- dashboard_api.py        # Aggregated telemetry and posture endpoints
-|   |-- posture.py              # Security posture score calculation engine
+|   |-- aws_guard.py            # Local Moto endpoint isolation and Live AWS safety guards
+|   |-- dashboard_api.py        # State fingerprinting, rollback, rules, ML, and audit endpoints
+|   |-- posture.py              # Project-specific security posture score calculation engine
 |   |-- replay.py               # CloudTrail telemetry replay processor
-|   |-- security.py             # Auth verification and bounded key reader
+|   |-- security.py             # API-key/session auth, CSRF validation, and log redaction
 |   |-- state.py                # Thread-safe in-memory state store & SQLite ledger/reports
-|   |-- telemetry.py            # Background loops and metrics service
+|   |-- telemetry.py            # Background posture/baseline loops and metrics endpoints
 |   |-- cost/                   # FinOps Cost Intelligence, optimization, and demo scenario
 |   |   |-- api.py
 |   |   |-- demo_scenario.py
@@ -219,9 +219,10 @@ threatguard/
 |   |   |-- event_schema.py
 |   |   |-- stream.py
 |   |   |-- validator.py
-|   |-- ml_engine/              # Behavioral anomaly detection and XAI
+|   |-- ml_engine/              # Behavioral anomaly detection, training pipeline, and XAI
 |   |   |-- detector.py
 |   |   |-- pipeline.py
+|   |   |-- trainer.py
 |   |   |-- window_aggregator.py
 |   |   |-- xai.py
 |   |-- scenarios/              # Attack simulation and policy workbench
@@ -230,14 +231,27 @@ threatguard/
 |   |   |-- models.py
 |   |   |-- remediation.py
 |   |   |-- session.py
-|   |-- soc/                    # SOC operations and hash-chained ledger
+|   |-- soc/                    # In-memory SOC store and hash-chained audit integration
 |       |-- api.py
 |       |-- models.py
 |       |-- store.py
-|-- docs/                       # Architecture records and benchmark logs
+|-- datasets/                   # Evaluation CloudTrail datasets and provenance metadata
+|   |-- metadata/               # Dataset documentation (flaws.cloud & Splunk)
+|   |-- processed/              # Top reviewed alert sample CSV
+|   |-- raw/                    # Compressed flaws.cloud logs and Splunk attack JSONs
+|-- docs/                       # Architecture records, ML metrics, and technical guides
+|   |-- abstracts/
+|   |-- CODEBASE_EXPLANATION.md
+|   |-- FINAL_REPOSITORY_CLEANUP_REPORT.md
+|   |-- FLASK_BACKEND_EXPLANATION.md
+|   |-- ML_MODEL_EXPLANATION.md
+|   |-- ML_PYTHON_CODE_GUIDE.md
+|   |-- PROJECT_CODE_VIVA.md
 |   |-- decisions.md
 |   |-- log.md
+|   |-- ml_results.json
 |   |-- multi_seed_results.md
+|   |-- portfolio_launch_assets.md
 |   |-- results_table.md
 |-- models/                     # Trained ML model artifacts
 |   |-- baseline_v1.joblib
@@ -248,62 +262,64 @@ threatguard/
 |   |-- make_table.py
 |   |-- multi_seed.py
 |   |-- train_eval.py
-|   |-- docs/
-|   |-- quality/
-|   |-- security/
+|   |-- docs/validate_readme.py
+|   |-- quality/validate_math.py
+|   |-- security/scan_secrets.py
 |-- static/                     # Single-page application frontend
 |   |-- index.html
 |   |-- charts.js
 |   |-- views.js
 |   |-- logo.svg
-|   |-- vendor/
-|       |-- echarts.min.js
-|-- tests/                      # Automated test suite (287 tests)
-    |-- integration/            # Workflow, security hardening, Cost API & UI audit tests (12 files)
-    |-- unit/                   # Component isolation unit tests (17 files)
+|   |-- site.webmanifest
+|   |-- favicon.* / apple-touch-icon.png
+|   |-- img/
+|   |-- vendor/echarts.min.js
+|-- tests/                      # Automated test suite (32 test modules, 34 files)
+    |-- integration/            # Workflow, security hardening & Cost API integration tests (12 modules)
+    |-- unit/                   # Component isolation & ML evaluation unit tests (20 modules)
 ```
 
 ### Test Suite Organization
 
-The 287-test automated regression suite is organized into two test scopes:
+The recorded 304-test regression suite is organized across 32 test modules (`34` files including `__init__.py`) in two test scopes:
 
-- **Unit Tests (`tests/unit/` — 17 modules, 151 tests):** Validates component logic in isolation, including AWS endpoint lockout guards (`test_aws_safety`), blast radius exposure scoring (`test_blast_radius`), Cost Intelligence pricing, resource estimation, optimization findings, remediation verification, and FinOps Demo idempotency/live-guard isolation (`test_cost_intelligence`), cycle-safe privilege escalation pathfinding (`test_escalation`), CloudTrail event schema parsing (`test_event_schema`), IAM capability multigraph construction (`test_iam_graph`), anomaly scoring determinism (`test_ml_score_reproducibility`), decision threshold enforcement at $\tau = 0.610$ (`test_ml_threshold_enforcement`), model inference pipelines (`test_ml_unification`), deterministic IAM policy evaluation (`test_policy_evaluator`), security posture recovery lifecycles (`test_posture_and_remediation_lifecycle`), scenario catalog templates (`test_scenario_definitions`), remediation verification (`test_scenario_remediation`), session sandboxing (`test_scenario_session`), API authentication security and SessionStore CSRF enforcement (`test_security`), SQLite hash-chained persistence (`test_soc_store`), and thread-safe state concurrency (`test_state_thread_safety`).
-- **Integration Tests (`tests/integration/` — 12 modules, 136 tests):** Validates multi-service interactions across HTTP routes and mock AWS infrastructure, including alerts inspection workflows (`test_alerts_page_audit`), core Flask REST endpoints (`test_api_endpoints`), Cost Intelligence APIs, report persistence, HITL remediation, and FinOps Demo workflow (`test_cost_api`), IAM graph and attack-path APIs (`test_graph_api`), alert-to-incident escalation workflows (`test_incident_escalation`), incident filtering state transitions (`test_incident_filtering`), playground remediation lifecycles (`test_playground_remediation`), CloudTrail replay ingestion pipelines (`test_replay_pipeline`), attack simulation lab execution APIs (`test_scenario_api`), SOC operations endpoints (`test_soc_api`), end-to-end authentication hardening and CSRF validation (`test_security_hardening`), and comprehensive university evaluation readiness audits (`test_university_evaluator_audit`).
+- **Unit Tests (`tests/unit/` — 20 modules, 180 tests):** Validates component logic in isolation, including AWS endpoint lockout guards (`test_aws_safety`), blast radius exposure scoring (`test_blast_radius`), Cost Intelligence pricing, resource estimation, optimization findings, remediation verification, and FinOps Demo idempotency/live-guard isolation (`test_cost_intelligence`), bounded escalation pathfinding (`test_escalation`), CloudTrail event schema parsing (`test_event_schema`), IAM capability directed graph construction (`test_iam_graph`), leakage-free ML splits (`test_ml_leakage_free_splits`), Phase 2 ML metrics (`test_ml_phase2_metrics`), Phase 3 ML baseline/diagnostic checks (`test_ml_phase3_experiments`), anomaly scoring determinism (`test_ml_score_reproducibility`), decision threshold enforcement at $\tau = 0.610$ (`test_ml_threshold_enforcement`), model inference pipelines (`test_ml_unification`), deterministic IAM policy evaluation (`test_policy_evaluator`), security posture recovery lifecycles (`test_posture_and_remediation_lifecycle`), scenario catalog templates (`test_scenario_definitions`), remediation verification (`test_scenario_remediation`), session sandboxing (`test_scenario_session`), API authentication security and `SessionStore` CSRF enforcement (`test_security`), SOC alert/incident/remediation workflows (`test_soc_store`), and thread-safe state concurrency (`test_state_thread_safety`).
+- **Integration Tests (`tests/integration/` — 12 modules, 124 tests):** Validates multi-service interactions across HTTP routes and mock AWS infrastructure, including alerts inspection workflows (`test_alerts_page_audit`), core Flask REST endpoints (`test_api_endpoints`), Cost Intelligence APIs, report persistence, HITL remediation, and FinOps Demo workflow (`test_cost_api`), IAM graph and attack-path APIs (`test_graph_api`), alert-to-incident escalation workflows (`test_incident_escalation`), incident filtering state transitions (`test_incident_filtering`), playground remediation lifecycles (`test_playground_remediation`), CloudTrail replay ingestion pipelines (`test_replay_pipeline`), attack simulation lab execution APIs (`test_scenario_api`), SOC operations endpoints (`test_soc_api`), end-to-end authentication hardening and CSRF validation (`test_security_hardening`), and targeted end-to-end workflow checks for attack-to-alert, 6-stage incident lifecycle, remediation rollback, custom scenario risk-level validation, and audit hash-chain integrity (`test_university_evaluator_audit`).
 
 ### Module Responsibility Reference
 
 | Directory | Responsibility |
 | :--- | :--- |
-| `backend/cost/` | Collects simulated EC2, EBS, S3, IAM, CloudTrail, and STS inventory, estimates monthly spend against configurable regional pricing rates, identifies FinOps optimization findings, executes/verifies cost remediations, renders 11-section reports, and manages the optional FinOps Demo Scenario. |
-| `backend/graph/` | Builds the NetworkX IAM capability multigraph, computes dynamic blast radius exposure metrics, executes cycle-safe DFS privilege escalation pathfinding, and evaluates IAM policies with explicit `Deny` precedence. |
-| `backend/ingestion/` | Ingests CloudTrail management events, validates syntactic and semantic schemas, normalizes UTC timestamps and principal identifiers, and streams parsed event batches into rolling observation windows. |
-| `backend/ml_engine/` | Extracts 12 behavioral features across 5-minute sliding identity windows, executes Isolation Forest anomaly scoring against calibrated threshold $\tau = 0.610$, and computes Tree-Path Information Gain Attribution for explainable alerts. |
-| `backend/scenarios/` | Manages predefined attack simulation scenarios (privilege escalation, S3 exfiltration, credential abuse), tracks isolated sandbox execution sessions, and validates human-in-the-loop policy remediation fixes. |
-| `backend/soc/` | Manages the Security Operations Center store, coordinates alert triage and incident escalation workflows, records responder investigation notes, and appends state mutations to a SHA-256 hash-chained cryptographic ledger. |
-| `static/` | Implements the responsive single-page application frontend featuring the dark/light SOC theme, reactive tab controllers, modal inspectors, collapsible FinOps report history, and 2X supersampled Apache ECharts visualizations. |
-| `models/` | Houses the serialized 200-estimator Isolation Forest machine learning model artifact (`baseline_v1.joblib`) calibrated for 1.0% false alarm rate baseline operation. |
-| `tests/` | Houses the complete 287-test automated regression suite covering unit component logic, API integration routes, Cost Intelligence, AWS safety isolation, security hardening, and closed-loop remediation workflows. |
+| `backend/cost/` | Collects active Moto/AWS EC2, EBS, S3, IAM, CloudTrail, and STS inventory, estimates monthly spend against configurable regional pricing rates, identifies FinOps optimization findings, executes/verifies cost remediations, renders 11-section reports, and manages the optional FinOps Demo Scenario. |
+| `backend/graph/` | Builds the NetworkX IAM capability directed graph (`nx.DiGraph`), computes heuristic blast-radius scores, executes bounded simple-path escalation tracing (`nx.all_simple_paths`), and evaluates IAM policies with explicit `Deny` precedence (`PolicyEvaluator`). |
+| `backend/ingestion/` | Ingests CloudTrail management events, validates schemas with Pydantic, deduplicates by `event_id`, normalizes UTC timestamps and principal identifiers, and streams parsed events into rolling observation windows. |
+| `backend/ml_engine/` | Extracts 12 behavioral features across 5-minute sliding identity windows, trains and calibrates unsupervised baselines (`trainer.py`), executes Isolation Forest scoring against calibrated threshold $\tau \approx 0.610$, and computes heuristic Tree-Path Information Gain Attribution. |
+| `backend/scenarios/` | Manages 12 predefined attack simulation scenarios, tracks isolated in-memory `ScenarioSessionManager` graph sessions, and validates simulated policy/edge remediation fixes. |
+| `backend/soc/` | Manages the in-memory `SOCStore` for alert triage, 6-stage incident response, and HITL remediation queues, appending state mutations to the SQLite SHA-256 hash-chained ledger. |
+| `static/` | Implements the responsive single-page application frontend featuring the dark/light SOC theme, reactive tab controllers, modal inspectors, collapsible FinOps report history, and Apache ECharts visualizations. |
+| `models/` | Houses the serialized 200-estimator Isolation Forest, LOF, and One-Class SVM machine learning bundle (`baseline_v1.joblib`) calibrated at the 99th percentile of benign validation windows. |
+| `tests/` | Houses the 29-module automated regression suite covering unit component logic, API integration routes, Cost Intelligence, AWS safety isolation, security hardening, and closed-loop remediation workflows. |
 
 ---
 
 ## 8. Dashboard Module Walkthrough
 
-The ThreatGuard single-page application is organized into 11 primary navigation modules plus integrated Cost Intelligence and architecture walkthrough views:
+The ThreatGuard single-page application exposes **11 primary sidebar navigation modules** (`PAGES` in `static/index.html`) plus **4 integrated routed views** (`#cost`, `#architecture`, `#demo`, `#portfolio` in `TITLES`, for **15 total hash routes**):
 
-1. **Security Overview (`#overview`):** Central executive summary displaying the authoritative Security Posture Score, live telemetry status, quick-attack simulation buttons, synchronized telemetry charts, and a Cost Intelligence summary card.
-2. **Alerts Management (`#alerts`):** Operational alert triage workspace displaying severity classifications, Isolation Forest anomaly scores, decision thresholds, feature attribution breakdowns, and alert status workflows (`New` -> `Investigating` -> `Resolved` -> `Suppressed`).
-3. **Findings (`#findings`):** Comprehensive list of cloud misconfigurations discovered by the continuous CIS benchmark scanner, providing affected resource details, detection latencies, and mitigation recommendations.
-4. **Incident Management (`#incidents`):** Formal incident investigation console featuring preserved forensic evidence snapshots, MITRE ATT&CK technique mappings, responder notes, and active versus closed tab filtering.
-5. **IAM Attack Graph (`#graph`):** Interactive NetworkX force-directed graph modeling identity permissions, lateral movement vectors, confirmed privilege escalation paths, and dynamic blast radius metrics.
-6. **Detection and XAI (`#threats`):** Machine learning transparency center displaying model cards, real-time 12-dimensional feature values, model benchmark comparisons, and threshold calibration curves.
+1. **Security Overview (`#overview`):** Executive summary displaying the Security Posture Score, live telemetry status, quick-attack simulation buttons, synchronized telemetry charts, and a Cost Intelligence summary card.
+2. **Alerts Management (`#alerts`):** Operational alert triage workspace displaying severity classifications, Isolation Forest anomaly scores, decision thresholds, feature attribution breakdowns, and alert status workflows (`New` -> `Acknowledged` -> `Investigating` -> `Resolved` / `Suppressed`).
+3. **Findings (`#findings`):** List of core rule and ML findings (`s3`, `ct`, `sg`, `key`), showing affected resource details, detection latencies, composite risk breakdown, and mitigation controls.
+4. **Incident Management (`#incidents`):** Formal incident investigation console featuring preserved forensic evidence snapshots, MITRE ATT&CK technique mappings, responder notes, 6-stage status progression (`Triage` -> `Investigation` -> `Containment` -> `Remediation` -> `Verification` -> `Closed`), and active versus closed filtering.
+5. **IAM Attack Graph (`#graph`):** Interactive NetworkX force-directed graph modeling identity permissions, lateral movement vectors, classified privilege escalation paths (`CONFIRMED`, `POTENTIAL`, `BLOCKED`, `UNVERIFIED`), and heuristic blast-radius metrics.
+6. **Detection and XAI (`#threats`):** Machine learning transparency center displaying model cards, real-time 12-dimensional feature values, model benchmark comparisons, and reviewed `flaws.cloud` samples.
 7. **Simulation Lab (`#lab`):** Security testing and FinOps simulation suite containing the Attack Scenario Library (12 scenarios), the interactive IAM Policy Workbench, custom scenario builder, and the operator-controlled **FinOps Demo Scenario** tab.
-8. **Remediation and Verification (`#remediation`):** Closed-loop remediation console for both security (`REM-*`) and FinOps optimization (`FIN-*`) tasks, displaying pending proposals, configuration diffs, human approval controls, independent cloud verification results, and 1-click rollback triggers.
-9. **Inventory and Posture (`#inventory`):** Catalog of monitored cloud assets (`EC2`, `EBS`, `S3`, `IAM`, `CloudTrail`), compliance statuses, raw API evidence, and direct links to Cost Intelligence (`#cost`) and Optimization Reports.
-10. **Event Viewer (`#events`):** Raw telemetry log stream displaying ingested CloudTrail management events with category filtering and JSON event inspection drawers.
-11. **Audit and Evaluation (`#audit`):** Cryptographic governance ledger displaying SHA-256 hash-chained event records and providing dynamic mathematical verification of chain integrity.
+8. **Remediation and Verification (`#remediation`):** Closed-loop remediation console for core security (`REM-*`), scenario, and FinOps optimization (`FIN-*`) tasks, displaying pending proposals, configuration diffs, human approval controls, independent verification results, and rollback triggers (where supported).
+9. **Inventory and Posture (`#inventory`):** Catalog of monitored baseline cloud assets (`S3`, `CloudTrail`, `EC2 Security Group`, `IAM Access Key`), compliance statuses, raw API evidence, and direct links to Cost Intelligence (`#cost`) and Optimization Reports.
+10. **Event Viewer (`#events`):** Raw telemetry log stream displaying ingested CloudTrail and simulated events with category filtering and JSON event inspection.
+11. **Audit and Evaluation (`#audit`):** Cryptographic governance ledger displaying SHA-256 hash-chained event records and running full-chain integrity verification (`chain_ok`).
 12. **Cost Intelligence & AWS Optimization (`#cost`):** Dedicated FinOps workspace accessible from Overview, Inventory & Posture, Simulation Lab, or direct `#cost` routing, providing three views:
     - **Overview & Breakdown:** KPI cards, spend status indicators, service-wise breakdown chart/table, resource-level property vs. usage basis table, and before-and-after spend comparison.
-    - **Optimization Findings:** Classified FinOps opportunities (`confirmed` vs `inferred`) with supporting JSON evidence, savings basis, and one-click staging into the Remediation queue.
+    - **Optimization Findings:** Classified FinOps opportunities (`confirmed` vs. `inferred`) with supporting JSON evidence, savings basis, and one-click staging into the Remediation queue.
     - **Reports & History:** Compact collapsible Report History panel (`Show History` / `Hide History`) above a full-width 11-section Cost Optimization Report Detail panel with plain-text narrative toggle and preserved historical SQLite snapshots.
 
 Visual assets included in the repository: brand header and emblem PNG/SVG graphics reside under `static/img/` and `static/logo.svg`. Live dashboard views can be inspected interactively across desktop, laptop, tablet, and mobile viewports when running locally (`#overview`, `#cost`, `#lab`, `#architecture`, `#demo`, `#portfolio`).
@@ -312,39 +328,44 @@ Visual assets included in the repository: brand header and emblem PNG/SVG graphi
 
 ## 9. Machine Learning Detection Methodology
 
-ThreatGuard employs an ensemble of unsupervised anomaly detection models trained on temporal behavioral features extracted from AWS CloudTrail logs.
+ThreatGuard evaluates four unsupervised anomaly detectors trained on benign 5-minute behavioral windows extracted from synthetic CloudTrail sequences (`backend/ml_engine/trainer.py`), with **Isolation Forest** serving as the primary runtime detector.
 
 ### Model Ensemble Components
 
 1. **Isolation Forest (Primary Operational Model):**
-   An ensemble of $T = 200$ isolation trees ($iTrees$) that recursively partition feature space using randomized orthogonal cuts. Anomalies isolate with significantly shorter path lengths than normal behavior.
+   An ensemble of $T = 200$ isolation trees (`IsolationForest(n_estimators=200, random_state=0)`) that recursively partition the `log1p`-compressed and `StandardScaler`-standardized feature space using randomized cuts. Anomalies isolate with shorter expected path lengths than normal behavior.
 2. **Local Outlier Factor (LOF):**
-   Computes local density deviation relative to $k$-nearest neighbors ($k=20$), identifying isolated spatial anomalies.
+   Configured with `n_neighbors=20` and `novelty=True`, computing local neighborhood density deviations for comparative benchmark evaluation.
 3. **One-Class Support Vector Machine (OCSVM):**
-   Constructs a maximum-margin non-linear hyperplane enclosing standard operational behavior using a radial basis function (RBF) kernel.
+   Configured with `nu=0.01` and `gamma="scale"` (RBF kernel), enclosing normal training windows within a soft margin for comparative evaluation.
 4. **Z-Score Statistical Baseline:**
-   Parametric baseline calculating standardized deviations ($\mu \pm 3\sigma$) across rolling metrics for comparative evaluation.
+   Computes the maximum standardized deviation across the 12 features using a variance/standard-deviation floor of `0.1` (`std_floored = max(sqrt(var), 0.1)`) to stabilize sparse zero-variance features.
 
 ### Isolation Forest Formulation
 
-The anomaly score $s(x, n)$ for an observation vector $x$ over a reference dataset of $n$ samples is given by:
+The standard Isolation Forest anomaly score $s(x, n)$ for an observation vector $x$ over a subsample size $n$ is given by:
 
 $$s(x, n) = 2^{-\frac{\mathbb{E}(h(x))}{c(n)}}$$
 
-Where $h(x)$ is the path length required to isolate sample $x$, $\mathbb{E}(h(x))$ is the average path length across all 200 trees, and $c(n)$ is the average path length of unsuccessful searches in a Binary Search Tree:
+Where $h(x)$ is the path length required to isolate sample $x$, $\mathbb{E}(h(x))$ is the average path length across all 200 trees, and $c(n)$ is the average path length of unsuccessful searches in a Binary Search Tree. The exact harmonic formulation is:
 
-$$c(n) = 2 \ln(n - 1) + 0.5772156649 - \frac{2(n - 1)}{n}$$
+$$c(n) = 2 H(n - 1) - \frac{2(n - 1)}{n}$$
 
-- When $s \to 1.0$: The sample is classified as an anomaly.
-- When $s < 0.5$: The sample represents normal baseline behavior.
+And the standard Euler–Mascheroni logarithmic approximation is:
+
+$$c(n) \approx 2 \ln(n - 1) + 2\gamma - \frac{2(n - 1)}{n}, \quad \gamma \approx 0.5772156649$$
+
+- When $s \to 1.0$: The sample is isolated early and behaves as an anomaly.
+- When $s < 0.5$: The sample behaves consistently with normal training density.
+- In Python runtime (`backend/ml_engine/detector.py`), ThreatGuard uses scikit-learn's `-iso_model.score_samples(x_scaled)[0]` so higher numeric scores consistently indicate greater anomaly severity across all four detectors.
 
 ### Threshold Calibration
 
-The operational decision threshold was calibrated on mixed CloudTrail benchmark traces targeting a **1.0% false alarm rate (FAR)** on benign baseline activity. This yields an operational threshold of:
+In `backend/ml_engine/trainer.py`, the `StandardScaler` and detectors are fitted exclusively on benign training windows (Days 0–9 of `gen_benign`). Decision thresholds are calibrated at the **99th percentile (`CALIBRATION_QUANTILE = 0.99`) of benign validation scores** (Days 10–13), targeting an approximate **1.0% false alarm rate (FAR)** on benign activity:
 
-$$\tau = 0.610$$
+$$\tau \approx 0.610 \quad (\text{exact serialized threshold: } 0.6099879146769269)$$
 
-Observations with $s(x) > 0.610$ automatically generate high-confidence security alerts.
+Observations with negated `score_samples` strictly exceeding $\tau$ (`score_if > threshold_if`) are classified as anomalous (`is_anomaly = True`). Note that if `models/baseline_v1.joblib` is absent, `RuntimeDetector` falls back to a dummy 50-tree `IsolationForest` with default threshold `0.5` for isolated unit testing.
 
 ---
 
@@ -392,76 +413,84 @@ For an identity observation window $W_t$ containing $N_t$ events:
 
 ## 11. Explainable AI (XAI) Methodology
 
-To explain detections without external black-box dependencies or performance overhead, ThreatGuard implements **Tree-Path Information Gain Attribution**.
+To provide lightweight local interpretability without third-party attribution libraries (such as SHAP) or C-compiler dependencies, ThreatGuard implements a **custom heuristic** called **Tree-Path Information Gain Attribution** in `backend/ml_engine/xai.py` (`explain_isolation_forest_sample`).
 
-For an observation vector $x$, the attribution score for feature $f$ is computed by traversing all decision trees in the Isolation Forest ensemble and summing the information isolation gain at each node where feature $f$ was the splitting attribute:
+When `RuntimeDetector.score_window` flags an anomaly (`is_anomaly` or `score_z > 4.4`), the explainer traverses every tree in `iso_model.estimators_` along the transformed sample `x_transformed` (`log1p` + `StandardScaler`). At each internal split node $k$ using feature $f$, it accumulates a sample-density drop heuristic:
 
-$$\text{Attribution}(f) = \frac{1}{T} \sum_{t=1}^{T} \sum_{k \in \text{Splits}(t, f)} \frac{\max\left(0, \log_2(n_{\text{parent}}(k)) - \log_2(n_{\text{child}}(k) + 1)\right)}{h_t(x)}$$
+$$\text{Gain}(k) = \max\Big(0,\; \log_2\big(n_{\text{parent}}(k)\big) - \log_2\big(n_{\text{child}}(k) + 1\big)\Big)$$
 
-Where $n_{\text{parent}}(k)$ is the sample count before the split, $n_{\text{child}}(k)$ is the sample count in the branch traversed by $x$, and $h_t(x)$ is the total isolation depth in tree $t$.
+$$\text{RawAttribution}(f) = \sum_{t=1}^{T} \sum_{k \in \text{Splits}(t, f)} \text{Gain}(k), \qquad \text{Share}(f) = \frac{\text{RawAttribution}(f)}{\sum_{j=1}^{12} \text{RawAttribution}(j)}$$
 
-The resulting attributions are normalized to percentage shares and presented in the alert inspector alongside the raw observed feature values.
+Where $n_{\text{parent}}(k)$ is `tree.n_node_samples[node]` and $n_{\text{child}}(k)$ is `tree.n_node_samples[next_node]` along the traversed branch. The top $k = 5$ features by normalized `Share(f)` are paired with plain-English formatted values from `x_raw` (rounded to 3 decimal places). If `estimators_` is unavailable or the total accumulated gain is $\le 10^{-9}$, `explain_isolation_forest_sample` falls back to `explain_zscore_sample`, which normalizes $|(x_{\text{raw}} - \mu) / \max(\sigma, 0.1)|$ shares.
 
-> **Implementation Note:** This method calculates exact decision-tree split sample density reductions and standardized feature deviations directly from the Isolation Forest estimator trees, without relying on external approximations or third-party game-theoretic attribution libraries.
+> **Methodological Assumptions and Limitations:** Tree-Path Information Gain Attribution is a **custom tree-traversal heuristic**, not Shapley values (SHAP) or an axiomatically exact game-theoretic attribution method. Contributions depend on the random splits drawn during Isolation Forest training, do not satisfy Shapley efficiency or symmetry axioms, reflect split behavior on transformed inputs rather than causal counterfactuals, and explain only the `IsolationForest` model (not LOF or One-Class SVM).
 
 ---
 
 ## 12. IAM Attack-Path Analysis
 
-ThreatGuard models cloud identities and permissions as a directed multigraph $G = (V, E)$ using NetworkX:
+ThreatGuard models cloud identities, policies, and resources as an in-memory **directed graph** $G = (V, E)$ (`networkx.DiGraph`) in `backend/graph/iam_graph.py` (`IAMCapabilityGraph`):
 
-- **Vertices ($V$):** IAM Users, Roles, Policies, and AWS Services.
-- **Edges ($E$):** Specific permissions and trust boundaries (`can_assume_role`, `has_policy`, `allows_action`, `passes_role`).
+- **Vertices ($V$, `NodeType`):** `IAMUser`, `IAMRole`, `IAMGroup`, `IAMPolicy`, `S3Bucket`, `EC2Instance`, and `KMSKey`.
+- **Edges ($E$, `EdgeType`):** `AssumesRole`, `HasPolicy`, `CanAccessResource`, `MemberOf`, `AttachedTo`, `CanEscalateTo`, and `PassRole` (multiple permissions between the same `(source, target)` pair are merged onto a single directed edge).
 
 ### Privilege Escalation Pathfinding
 
-The graph engine executes a cycle-safe depth-first search (`dfs_escalation_paths`) to discover lateral movement vectors from low-privilege principals to administrative roles:
+In `backend/graph/escalation.py`, `find_escalation_paths()` and `find_all_escalation_paths()` enumerate cycle-free directed paths to nodes marked `is_admin=True` or `is_sensitive=True`:
 
-1. **Cycle Prevention:** Tracks visited states to prevent infinite traversal loops in cyclic role-assumption chains.
-2. **Explicit Deny Evaluation:** Integrates policy evaluation rules to verify that candidate paths are not blocked by explicit `Deny` statements or Service Control Policies (SCPs).
-3. **Escalation Primitives Analyzed:**
-   - `sts:AssumeRole` lateral movement
-   - `iam:PassRole` compute delegation
-   - `iam:CreateAccessKey` privilege cloning
-   - `iam:AttachUserPolicy` / `iam:AttachRolePolicy` administrative elevation
+1. **Bounded Simple-Path Enumeration:** Calls `nx.all_simple_paths(g, source=source_id, target=tgt, cutoff=cutoff)` (default `cutoff=5` for single-principal queries and `cutoff=4` for `/api/graph/all-paths`), preventing cycles and bounding combinatorial growth.
+2. **Deterministic Policy Evaluation:** Each candidate path is evaluated hop by hop via `PolicyEvaluator.classify_path()` (`backend/graph/policy_evaluator.py`), checking explicit `Deny` effects, `AssumesRole` trust policies, condition operators (`Bool`, `String*`, `IpAddress`, `Numeric*`, `Arn*`, `Null`), MFA requirements, and `PassRole` compute dependencies to classify paths as `CONFIRMED`, `POTENTIAL`, `BLOCKED`, or `UNVERIFIED`.
+3. **Escalation Primitives Monitored (`CRITICAL_ESCALATION_ACTIONS`):** `sts:AssumeRole`, `iam:PassRole`, `iam:CreateAccessKey`, `iam:AttachUserPolicy`, `iam:AttachRolePolicy`, `iam:PutUserPolicy`, `iam:PutRolePolicy`, `iam:CreatePolicyVersion`, `iam:SetDefaultPolicyVersion`, and `iam:UpdateAssumeRolePolicy`.
 
-> **Graph Exploitability Boundary:** Graph reachability demonstrates that a structural permission chain exists in policy definitions. It indicates potential privilege escalation paths, which must be cross-referenced with resource policies and session context to determine live exploitability.
+> **Graph Exploitability Boundary:** Graph reachability evaluates ingested IAM definitions, trust documents, and optional caller context; AWS Organizations Service Control Policies (SCPs) and external resource-based policies outside the graph are not automatically fetched. Live exploitability in production AWS accounts requires verifying full account boundaries and runtime session context.
 
 ---
 
 ## 13. Blast-Radius Analysis
 
-When an identity or resource is compromised, ThreatGuard quantifies its operational blast radius:
+When an IAM principal or resource node $v$ is evaluated in `backend/graph/blast_radius.py` (`calculate_blast_radius()`), ThreatGuard traverses all downstream reachable nodes $\mathcal{R}(v) = \text{descendants}(G, v) \cup \{v\}$ using `nx.descendants(g, v)`.
 
-$$\text{Blast Radius} = \frac{|\text{Reachable Critical Targets}(v)|}{|V_{\text{critical-assets}}|} \times 100\%$$
+- **Missing Node Behavior:** If $v \notin V$, `calculate_blast_radius()` immediately returns `score = 0.0`, `severity = "Low"`, `total_reachable_nodes = 0`, and zero reachable targets.
+- **Additive Heuristic Scoring (for $v \in V$):** ThreatGuard computes a bounded 4-component additive heuristic score clamped to $[5.0, 100.0]$:
 
-The blast-radius engine evaluates:
-- **Direct Exposure:** S3 buckets, EC2 instances, and databases directly accessible via identity policies.
-- **Transitive Exposure:** Critical assets reachable through intermediate role assumptions or privilege escalation transitions.
+$$\text{BlastScore}(v) = \min\Big(100.0,\; \max\big(5.0,\; S_{\text{admin}}(v) + S_{\text{sens}}(v) + S_{\text{lat}}(v) + S_{\text{res}}(v)\big)\Big)$$
+
+Where:
+- $S_{\text{admin}}(v) = 45.0$ if any node in $\mathcal{R}(v)$ has `is_admin=True`, else $30.0$ if any reachable principal ID contains `"admin"` (case-insensitive), else $0.0$.
+- $S_{\text{sens}}(v) = \min(30.0,\; 15.0 \times |\mathcal{R}_{\text{sensitive}}(v)|)$ across reachable `S3Bucket`, `EC2Instance`, and `KMSKey` nodes marked `is_sensitive=True`.
+- $S_{\text{lat}}(v) = \min(15.0,\; 5.0 \times |\mathcal{R}_{\text{principals}}(v) \setminus \{v\}|)$ across reachable `IAMUser`, `IAMRole`, and `IAMGroup` nodes.
+- $S_{\text{res}}(v) = \min(10.0,\; 3.0 \times |\mathcal{R}_{\text{resources}}(v)|)$ across all reachable `S3Bucket`, `EC2Instance`, and `KMSKey` nodes.
+
+Note that because of the `max(5.0, ...)` floor, any node present in $G$ with zero downstream targets receives a minimum score of `5.0` rather than `0.0`. Severity is assigned as `Critical` ($\text{score} \ge 75$ or `admin_reachable`), `High` ($\ge 50$), `Medium` ($\ge 25$), or `Low` ($< 25$).
 
 ---
 
 ## 14. Alert and Incident Lifecycle
 
-Security events progress through a structured, auditable lifecycle:
+Security alerts (`AlertStatus`) and escalated incidents (`IncidentStatus`) follow separate, decoupled state machines defined in `backend/soc/models.py` and managed in `SOCStore`:
 
 ```mermaid
 flowchart TD
-    subgraph AL["Alert Lifecycle"]
+    subgraph AL["Alert Lifecycle (AlertStatus)"]
         direction TB
-        RAW["Raw Event Ingestion"] --> HYB{"Hybrid Detection Engine"}
-        HYB -->|"CIS Rule Match"| NEW["Alert Created<br/>Status: NEW"]
-        HYB -->|"ML Anomaly Score > 0.610"| NEW
+        RAW["Event / Rule Evaluation"] --> HYB{"Hybrid Detection Engine"}
+        HYB -->|"CIS Rule Match"| NEW["Alert Created<br/>Status: New"]
+        HYB -->|"ML Score > Tau (0.610)"| NEW
+        NEW --> ACK["Acknowledged<br/>Analyst Receipt"]
         NEW --> INV["Investigating<br/>Active SOC Triage"]
-        NEW --> SUP["Suppressed<br/>Muted or Filtered"]
-        NEW --> RES["Resolved<br/>Addressed Directly"]
+        ACK --> INV
+        NEW --> SUP["Suppressed<br/>Muted / Filtered"]
+        INV --> RES["Resolved<br/>Alert Closed Independently"]
     end
 
-    subgraph IL["Incident Lifecycle"]
+    subgraph IL["Incident Lifecycle (IncidentStatus)"]
         direction TB
-        INV -->|"Escalate to Incident<br/>Preserves Evidence Snapshot & MITRE Tags"| ACT["Incident Created<br/>Status: ACTIVE"]
-        ACT -->|"Investigation Notes Added"| CNT["Incident Contained"]
-        CNT -->|"Remediation Verified [PASS]"| CLS["Incident Closed<br/>Appended to Cryptographic Ledger"]
+        INV -->|"Escalate to Incident<br/>Preserves Evidence Snapshot & MITRE Tags"| TRI["Incident Created<br/>Status: Triage"]
+        TRI --> INVI["Investigation<br/>Notes & Forensics Added"]
+        INVI --> CNT["Containment<br/>Containment Evidence Recorded"]
+        CNT --> REM["Remediation<br/>HITL Fix Applied"]
+        REM --> VER["Verification<br/>Independent Check (PASS/PARTIAL/FAIL)"]
+        VER --> CLS["Closed<br/>Closure Reason Recorded & Audited"]
     end
 ```
 
@@ -469,74 +498,73 @@ flowchart TD
 
 ## 15. Attack Simulation Architecture
 
-The Attack Simulation Lab allows security engineers to safely test cloud security posture without impacting production workloads:
+The Attack Simulation Lab (`backend/scenarios/`) lets operators evaluate cloud attack chains in isolated in-memory graphs without affecting baseline Moto state or live AWS accounts:
 
-- **Predefined Scenario Library:** Includes scenarios such as excessive privilege assignment (`privesc-excessive-iam`), public data exposure (`data-exfiltration-s3`), and credential theft (`imds-credential-abuse`).
-- **Isolated Execution Sandboxes:** Scenarios execute in isolated run sessions with independent state tracking.
-- **Interactive Policy Workbench:** Built-in JSON editor enabling operators to author, validate, and test least-privilege IAM policy corrections against live graph models.
+- **Predefined Scenario Library (`backend/scenarios/definitions.py`):** Includes 12 scenarios across privilege escalation (`privesc-excessive-iam`, `privesc-risky-trust`, `privesc-passrole-ec2`, `privesc-policy-version`), resource exposure (`resource-s3-public`, `resource-s3-wildcard`, `resource-kms-unrestricted`, `resource-ec2-ingress-ssh`), lateral movement (`lateral-compromised-dev`, `lateral-role-chaining`, `lateral-create-access-key`), and defense evasion (`defense-evasion-cloudtrail`).
+- **Isolated Execution Sandboxes (`ScenarioSessionManager`):** Each scenario run (`ScenarioRun`) maintains an independent in-memory `IAMCapabilityGraph` and supports launch, re-analysis with custom context, simulated edge/flag remediation, verification (`PASS`/`FAIL`), and full run reset.
+- **Interactive Policy Workbench & Custom Builder:** Allows authenticated operators to validate IAM policy statements (`POST /api/scenarios/validate-policy`) and analyze custom Pydantic-validated scenario graphs (`POST /api/scenarios/custom`).
 
 ---
 
 ## 16. Human-in-the-Loop Remediation
 
-ThreatGuard implements a **Human-in-the-Loop (HITL)** governance model. The platform does not execute unapproved autonomous remediation scripts:
+ThreatGuard implements a **Human-in-the-Loop (HITL)** governance model across three remediation paths (`app.py`, `backend/soc/api.py`, and `backend/cost/remediation.py`):
 
-1. **Remediation Proposal:** When an attack or misconfiguration is detected, the system generates a `RemediationTask` in `PENDING` status.
-2. **Configuration Diff Inspection:** Operators review side-by-side diffs showing the current "Before" state and the proposed "Expected After" state.
-3. **Explicit Operator Approval:** A human operator must explicitly authorize the fix, recording operator identity (`approved_by`) and approval timestamp (`approved_at`).
-4. **Targeted Execution:** The approved remediation script executes specifically against the affected cloud resource.
+1. **Remediation Proposal:** Findings (`s3`, `ct`, `sg`, `key`, scenario runs, or `FIN-*` FinOps opportunities) create `RemediationTask` records in `SOCStore` starting in `Pending` status with `before_config` and `after_config` snapshots.
+2. **Configuration Diff Inspection:** Operators inspect proposed diffs in `#remediation` (or `#cost` for FinOps findings) before taking action.
+3. **Approval & Execution Controls:**
+   - Core rule approvals via `POST /api/decide/<k>/ok` (`app.py`, or authorized Telegram callbacks) require pending status and reject stale state if the 12-character SHA-256 resource fingerprint `ver(k)` drifted (`dashboard_api.py`).
+   - FinOps cost remediations (`FIN-*`) in `POST /api/remediations/<rem_id>/apply` strictly enforce `status == RemediationStatus.APPROVED` (returning HTTP `409` if unapproved) before executing against Moto (`backend/soc/api.py`).
+   - Non-FinOps `SOCStore` tasks support explicit `POST /api/remediations/<rem_id>/approve` followed by `POST /api/remediations/<rem_id>/apply` (both protected by `@require_auth` and CSRF checks).
 
 ---
 
 ## 17. Independent Verification and Rollback
 
-### Mandatory Independent Cloud Verification
+### Independent Cloud & Scenario Verification
 
-ThreatGuard never assumes a remediation was successful based solely on script execution. Following fix execution, an independent verification module interrogates the AWS emulator directly:
+ThreatGuard separates fix execution from verification rather than treating a `200 OK` API response as proof of remediation (`SOCStore.execute_and_verify_remediation` and `POST /api/remediations/<rem_id>/verify`):
 
-- **S3 Public Exposure:** Queries `s3.get_public_access_block` to verify all four lock settings are active.
-- **CloudTrail Logging:** Queries `cloudtrail.get_trail_status` to verify logging is active.
-- **Security Group Rules:** Queries `ec2.describe_security_groups` to confirm `0.0.0.0/0` ingress rules are revoked.
-- **IAM Access Keys:** Queries `iam.list_access_keys` to confirm compromised keys are deactivated (`Inactive`).
+- **Core Security Controls (`app.py`):** Queries `s3.get_public_access_block` (all 4 flags enabled), `cloudtrail.get_trail_status` (`IsLogging == True`), `ec2.describe_security_groups` (no `0.0.0.0/0` ingress), and `iam.list_access_keys` (no `Active` key or no active anomaly).
+- **FinOps Cost Tasks (`backend/cost/remediation.py`):** Re-queries Moto `s3.get_bucket_lifecycle_configuration`, `s3.get_bucket_tagging` / `ec2.describe_tags`, `ec2.describe_volumes` (deleted / `InvalidVolume.NotFound`), or `ec2.describe_instances` (updated `InstanceType`), returning `PARTIAL` when `CG_DRY_RUN=1` is active.
+- **Scenario Runs (`backend/scenarios/remediation.py`):** Re-runs `ScenarioSessionManager.analyze_run()` on the isolated graph and checks measurable reduction in attack paths, confirmed paths, blast-radius score, or findings.
 
-Only when the independent cloud probe returns `VerificationState.PASS` is the task marked `Verified` and the Security Posture Score restored.
+Only when verification returns `VerificationState.PASS` (or `PARTIAL` in dry-run/partial cases for `SOCStore` tasks) is the task marked `Verified`, and only `PASS` recovers posture penalties or credits `realized_monthly_savings`.
 
-### Atomic 1-Click Rollback
+### Snapshot-Gated Configuration Rollback
 
-If a remediation action causes operational disruption, operators can trigger an atomic rollback. ThreatGuard restores the pre-remediation configuration captured in `before_config` and executes an independent verification probe to ensure the prior state is safely restored.
+Rollback endpoints (`POST /api/rollback/<k>` in `backend/dashboard_api.py` and `POST /api/remediations/<rem_id>/rollback` in `backend/soc/api.py`) execute inverse operations for core rule remediations `R` (`delete_public_access_block`, `stop_logging`, re-authorizing `0.0.0.0/0`, or re-activating the IAM key). `POST /api/rollback/<k>` verifies that the resource's SHA-256 fingerprint still matches `after_ver` (returning HTTP `409` on drift). **Rollback is not a transactional ACID database rollback**: multi-step cloud API calls cannot be rolled back atomically, and deleted FinOps EBS volumes (`delete_unattached_ebs_volume`) cannot be restored automatically without an external snapshot.
 
 ---
 
 ## 18. Security Posture Scoring
 
-The Security Posture Score ($P \in [0, 100]$) is calculated in `backend/posture.py` using an authoritative severity-weighted deduction schedule:
+The Security Posture Score ($P \in [0, 100]$) in `backend/posture.py` (`compute_posture_score`) is a **project-specific severity-weighted metric** designed for ThreatGuard's monitored rules, **not** an industry-standard CVSS, CIS benchmark percentage, or AWS Security Hub score:
 
-$$P = \max\left(0, 100 - \sum_{k \in \mathcal{K}} \text{Penalty}(k)\right)$$
+$$P = \max\left(0,\; \min\left(100,\; 100 - \sum_{k \in \mathcal{R}} \text{Weight}(k) \cdot \mathbf{1}[\text{RiskActive}(k)]\right)\right)$$
 
-| Resource Rule ($k$) | Monitored Control | Severity Level | Penalty Deduction | Cloud State Verification Method |
+| Resource Rule ($k$) | Monitored Control | Severity Level | Penalty Deduction (`CORE_WEIGHTS`) | Cloud State Verification Method |
 | :--- | :--- | :---: | :---: | :--- |
 | **`ct`** | AWS CloudTrail Logging Active | **Critical** | **30 points** | `cloudtrail.get_trail_status()['IsLogging'] == True` |
 | **`s3`** | S3 Bucket Public Access Block | **High** | **25 points** | `s3.get_public_access_block()` confirms 4 lock flags enabled |
-| **`sg`** | EC2 Security Group Ingress | **High** | **25 points** | `ec2.describe_security_groups()` confirms no open ingress |
-| **`key`** | IAM Access Key Credential Hygiene | **High** | **20 points** | `iam.list_access_keys()` confirms key status is `Inactive` |
+| **`sg`** | EC2 Security Group Ingress | **High** | **25 points** | `ec2.describe_security_groups()` confirms no `0.0.0.0/0` ingress |
+| **`key`** | IAM Access Key Credential Hygiene | **High** | **20 points** | `iam.list_access_keys()` confirms no `Active` key or no active anomaly |
 
-- **Clean Baseline:** When all controls are verified, the score is exactly **100%**.
-- **All Controls Failed:** The score drops to **0%**.
-- **Dynamic Response:** Remediating any control immediately recovers its points upon independent verification.
+A rule's penalty is deducted whenever **any** of three conditions holds: (1) the live/Moto cloud check `r["check"]()` fails or raises an exception, (2) a finding record exists in `StateStore` without both `status == "fixed"` and `verified == True`, or (3) a linked `RemediationTask` in `SOCStore` is not both `RemediationStatus.VERIFIED` and `VerificationState.PASS`. Any dynamically added rules outside `CORE_WEIGHTS` use `DEFAULT_SEVERITY_WEIGHTS` (`CRITICAL: 30`, `HIGH: 25`, `MEDIUM: 15`, `LOW: 10`).
 
 ---
 
 ## 19. Tamper-Evident Audit Ledger
 
-All operational events (detections, alert status updates, incident notes, approvals, remediations, and rollbacks) are recorded to an append-only SQLite ledger operating in Write-Ahead Logging (WAL) mode.
+Operational events (detections, alert updates, incident actions, approvals, remediations, rollbacks, FinOps demo operations, and cost reports) are written to a SQLite table (`audit` in `cg_audit.db`) operating in Write-Ahead Logging (`WAL`) mode (`backend/state.py`).
 
-Each entry is cryptographically linked to its predecessor using SHA-256 hash chaining:
+Each entry is formatted as `entry_text = f"[{timestamp}] {redacted}"` and chained sequentially from a 64-zero genesis hash (`"0" * 64`) using SHA-256:
 
-$$\text{Hash}_i = \text{SHA256}\left(\text{Index}_i \parallel \text{Timestamp}_i \parallel \text{Action}_i \parallel \text{Hash}_{i-1}\right)$$
+$$\text{Hash}_i = \text{SHA256}\big(\text{Hash}_{i-1} \parallel \text{EntryText}_i\big)$$
 
-The audit interface provides an automated verification tool that traverses the chain from the genesis record to the latest entry, confirming that no entries have been modified, inserted, or removed.
+`StateStore.query_audit_trail()` recomputes every hash from row `0` upward (`chain_ok` and `first_bad`) to detect any row modification, insertion, or deletion.
 
-> **Governance Notice:** The audit ledger provides **tamper-evident, cryptographically verifiable** storage. It is stored within a relational SQLite database rather than a decentralized distributed blockchain.
+> **Tamper-Evidence Boundary:** SQLite hash-chaining provides **tamper-evident** detection of partial row edits or deletions within the local database file, **not** absolute cryptographic immutability. An adversary with host filesystem write privileges could replace `cg_audit.db` entirely and recompute a valid chain from genesis. External write-once-read-many (WORM) log shipping would be required for non-repudiation against host-level compromise.
 
 ---
 
@@ -559,7 +587,7 @@ ThreatGuard's FinOps module addresses this alongside cloud security monitoring:
 
 ### 20.2 FinOps Architecture Diagram
 
-The diagram below shows the implemented FinOps architecture in ThreatGuard alongside external AWS telemetry/billing sources that are not available in the local Moto simulator.
+The diagram below shows the implemented FinOps architecture in ThreatGuard and explicitly distinguishes external AWS telemetry/billing services that are not simulated in local Moto.
 
 ```mermaid
 flowchart TD
@@ -569,14 +597,15 @@ flowchart TD
         MOTO --> GUARD
     end
 
-    subgraph EXT["External AWS Telemetry (Unavailable in Moto / Proposed)"]
-        CW["AWS CloudWatch CPU & RAM Metrics<br/>(Not simulated in Moto)"]
-        CUR["AWS Cost & Usage Report / Cost Explorer<br/>(Not simulated in Moto)"]
+    subgraph EXT["External AWS Telemetry & Billing (Not Simulated in Moto)"]
+        CW["AWS CloudWatch CPU & RAM Metrics<br/>(Unavailable in Moto)"]
+        CUR["AWS Cost & Usage Report / Cost Explorer<br/>(Not Integrated; Not Used by Estimator)"]
     end
 
     subgraph ENGINE["FinOps Processing Pipeline: backend/cost/ (Implemented)"]
         INV["inventory.py<br/>collect_resource_inventory()"]
-        PRICE["pricing.py + pricing_dataset.json<br/>PricingCatalog (2026.11-aws-finops-v1)"]
+        JSON["pricing_dataset.json<br/>Local Reference Rates (2026.11-aws-finops-v1)"]
+        PRICE["pricing.py<br/>load_pricing_catalog() -> PricingCatalog"]
         EST["estimator.py<br/>estimate_infrastructure_costs()"]
         UTIL["Utilization & Telemetry Context<br/>utilization_metrics='unavailable' + cloudtrail_summary"]
         OPT["optimizer.py<br/>analyze_cost_optimizations() -> FIN-* Findings"]
@@ -584,8 +613,8 @@ flowchart TD
         DEMO["demo_scenario.py<br/>load / inspect / reset finops-demo"]
 
         GUARD --> INV
-        CW -.->|"External validation needed for inferred EC2 rightsizing"| UTIL
-        CUR -.->|"Not used; local catalog substituted"| PRICE
+        JSON --> PRICE
+        CW -. "Required externally before EC2 rightsizing" .-> UTIL
         INV --> EST
         INV --> UTIL
         PRICE --> EST
@@ -670,7 +699,8 @@ Let $p(s, t, r)$ denote the unit price returned by `PricingCatalog.lookup(servic
 
    $$\text{Monthly Cost}_{\text{S3}} = \text{round}\left(\text{round}\left(\sum_{c \in \text{classes}} \frac{\text{bytes}_c}{1024^3} \times p(\text{s3}, c, r),\; 6\right),\; 4\right)$$
 
-   - Empty buckets (`total_bytes == 0`) receive `USD 0.0000/month` (`Zero usage observed`). Unsimulated S3 PUT/GET request fees and cross-region data transfer are excluded.
+   - **Unrounded vs. Rounded S3 Calculation Example (`finops-demo-analytics-data`):** With `12,582,912` observed bytes (`0.01171875 GiB` at `1 GiB = 1,073,741,824 bytes`), `STANDARD` (`USD 0.0230/GB-mo`) yields an unrounded cost of `0.00026953125 USD/mo` (displayed rounded to 4 decimals as `USD 0.0003/mo`), `STANDARD_IA` (`USD 0.0125/GB-mo`) yields an unrounded cost of `0.000146484375 USD/mo` (displayed rounded to 4 decimals as `USD 0.0001/mo`), and the transition delta (`0.0230 - 0.0125 = 0.0105 USD/GB-mo`) yields an unrounded savings of `0.000123046875 USD/mo` (displayed rounded to 4 decimals as `USD 0.0001/mo`). Note that subtracting pre-rounded display values (`0.0003 - 0.0001 = 0.0002`) differs by `USD 0.0001` from rounding the unrounded post-transition cost (`0.000146484375 -> 0.0001`).
+   - Empty buckets (`total_bytes == 0`) receive `USD 0.0000/month` (`Zero usage observed`). Unsimulated S3 PUT/GET request fees, lifecycle transition request fees, `STANDARD_IA` 30-day minimum storage duration / 128 KB minimum billable object-size rules, retrieval fees, and cross-region data transfer are excluded.
 
 4. **IAM and CloudTrail (`service in {"iam", "cloudtrail"}`):**
    - IAM identities (`identity`, `global`) and first regional CloudTrail management-event trails (`management-trail`) carry `unit_price = 0.0000` (`USD 0.0000/month`). CloudTrail S3 delivery storage is priced under the target S3 bucket.
@@ -736,77 +766,82 @@ Where $\mathcal{T}_{\text{FIN, PASS}}$ contains only `FIN-*` (`cost_optimization
 #### D. Pricing Sources and Key Assumptions
 
 - **Pricing Source:** `backend/cost/pricing_dataset.json` (`dataset_version: "2026.11-aws-finops-v1"`, `effective_date: "2026-11-01"`, `currency: "USD"`) covering reference AWS On-Demand Linux EC2 hourly rates, EBS GB-month rates, S3 storage class GB-month rates, and `USD 0.00` IAM/CloudTrail direct rules across `us-east-1`, `us-west-2`, `eu-west-1`, and `ap-south-1`.
-- **Assumptions:** Default `730` continuous hours/month (`160` business hours optional); excludes data transfer, NAT/load balancer charges, EBS snapshot/extra IOPS surcharges, S3 API request fees, and Enterprise Support or Reserved/Savings Plan discounts.
+- **Assumptions & Exclusions:** Default `730` continuous hours/month (`160` business hours optional). Excludes EBS snapshot storage fees (unavailable in catalog), extra provisioned EBS IOPS/throughput surcharges, S3 PUT/GET/transition API fees, S3 `STANDARD_IA` 30-day minimum duration and 128 KB minimum object-size billing floors, data retrieval fees, data transfer, NAT/load balancer charges, and Reserved/Savings Plan discounts.
 
 ---
 
 ### Cloud Cost Optimization: Before vs After
 
-This section demonstrates the complete before-and-after optimization lifecycle using ThreatGuard's deterministic **FinOps Demo Scenario** (`backend/cost/demo_scenario.py`, region `us-east-1`, `730` hours/month, pricing dataset `2026.11-aws-finops-v1`).
+This section demonstrates the before-and-after optimization workflow using ThreatGuard's deterministic **FinOps Demo Scenario** (`backend/cost/demo_scenario.py`, region `us-east-1`, `730` hours/month, pricing dataset `2026.11-aws-finops-v1`).
 
-> **Important Estimation & Simulation Notice:** All cost figures below are deterministic calculations produced by ThreatGuard's `estimator.py` and `optimizer.py` against local Moto simulator resources and `backend/cost/pricing_dataset.json` (`2026.11-aws-finops-v1`). They are **engineering estimates, not actual AWS Cost and Usage Report (CUR) invoices or Cost Explorer billing data**. Potential savings are **projected estimates, not guaranteed realized savings**. ThreatGuard **never deletes, stops, or modifies resources automatically**—every change requires human approval in `SOCStore`, explicit execution, and independent Moto state verification before `realized_monthly_savings` is credited.
+> **Important Estimation & Simulation Notice:** All cost figures below are deterministic calculations produced by `estimator.py` and `optimizer.py` against local Moto simulator resources and `backend/cost/pricing_dataset.json` (`2026.11-aws-finops-v1`). They are **engineering estimates, not actual AWS Cost and Usage Report (CUR) invoices or Cost Explorer billing data**. Potential savings are **projected estimates, not guaranteed realized savings**. ThreatGuard **never deletes, stops, or modifies resources automatically**—every action requires human approval in `SOCStore`, explicit execution, and independent Moto state verification before `realized_monthly_savings` is credited.
 
 ```mermaid
 flowchart LR
     R["Cloud Resources<br/>Moto Inventory (EC2, EBS, S3, IAM, CloudTrail)"] --> E1["Initial Cost Estimation<br/>USD 78.3364/mo (USD 940.0368/yr)"]
-    E1 --> U["Utilization Analysis<br/>Observed State/Bytes + Missing CloudWatch Note"]
+    E1 --> U["Utilization Analysis<br/>Observed State/Bytes + Unavailable CloudWatch Note"]
     U --> I["Idle & Waste Detection<br/>Confirmed Waste vs Inferred Opportunities"]
     I --> REC["Optimization Recommendations<br/>Delete Orphan EBS, Lifecycle S3, Review Stopped/Oversized EC2"]
-    REC --> E2["Recalculated Target Cost<br/>USD 31.1683/mo"]
+    REC --> E2["Recalculated Target Cost<br/>USD 31.1683/mo (4dp rounded)"]
     E2 --> PS["Potential Savings<br/>USD 47.1681/mo (60.21% / USD 566.0172/yr)"]
-    PS -.->|"Optional HITL Approval + Execute + Independent PASS"| RS["Realized Verified Savings<br/>Credited per Verified Task"]
+    PS -. "Approved HITL Execution + Independent PASS" .-> RS["Realized Verified Savings<br/>Credited per Verified Task"]
 ```
 
 #### Stage 1: BEFORE OPTIMIZATION
 
 By default, `safe_setup()` initializes only minimal security baseline resources (`student-records-demo`, `student-records-demo-trail`, `user/intern-dev`, `main-trail`, and `web-sg`), resulting in an initial estimated spend of **`USD 0.0000/month`** (`0` stored bytes, `USD 0.00` IAM/CloudTrail direct fees).
 
-When an operator loads the optional **FinOps Demo Scenario** (`POST /api/cost/demo-scenario/load`, tagged `ThreatGuardScenario=finops-demo`), ThreatGuard provisions realistic billable resources in Moto (`us-east-1`, `730` hours/month):
+When an operator loads the optional **FinOps Demo Scenario** (`POST /api/cost/demo-scenario/load`, tagged `ThreatGuardScenario=finops-demo`), ThreatGuard provisions billable resources in Moto (`us-east-1`, `730` hours/month):
 
-- **Estimated Baseline Monthly Cost:** **`USD 78.3364/month`** (`USD 940.0368/year`).
+- **Estimated Baseline Monthly Cost:** **`USD 78.3364/month`** (`78.3363369140625` unrounded; `USD 940.0368/year`).
 - **Service-Wise Initial Breakdown:**
   - **EC2 (`2` instances):** `USD 60.7360/month` (`77.53%` of spend) — driven by `finops-demo-compute-worker` (`t3.large`, `running` at `USD 0.0832/hr * 730h`), while `finops-demo-batch-standby` (`m5.large`, `stopped`) incurs `USD 0.0000/month` compute.
   - **EBS (`4` volumes):** `USD 17.6000/month` (`22.47%` of spend) — `finops-demo-orphaned-vol` (`80 GB gp2`, unattached `available`, `USD 8.0000/mo`), `finops-demo-standby-data` (`100 GB gp3` attached to stopped `m5.large`, `USD 8.0000/mo`), `finops-demo-standby-root` (`8 GB gp2` attached to stopped `m5.large`, `USD 0.8000/mo`), and `finops-demo-worker-root` (`8 GB gp2` attached to running `t3.large`, `USD 0.8000/mo`).
-  - **S3 (`4` buckets total, `2` populated):** `USD 0.0004/month` (`< 0.01%` of spend) — `finops-demo-analytics-data` (`12,582,912` bytes = `0.011719 GB` in `STANDARD`, `USD 0.0003/mo`), `finops-demo-archive-logs` (`3,145,728` bytes = `0.002930 GB` in `STANDARD`, `USD 0.0001/mo`), plus `USD 0.0000/mo` for empty baseline buckets.
+  - **S3 (`4` buckets total, `2` populated):** `USD 0.0004/month` (`< 0.01%` of spend) — `finops-demo-analytics-data` (`12,582,912` bytes = `0.01171875 GiB` in `STANDARD`, `0.00026953125` unrounded / `USD 0.0003/mo` displayed), `finops-demo-archive-logs` (`3,145,728` bytes = `0.0029296875 GiB` in `STANDARD`, `0.0000673828125` unrounded / `USD 0.0001/mo` displayed), plus `USD 0.0000/mo` for empty baseline buckets.
   - **IAM & CloudTrail:** `USD 0.0000/month` (`0.00%`).
 - **Identified Unnecessary / At-Risk Expenditure:**
-  - **Confirmed Waste:** `finops-demo-orphaned-vol` (`80 GB gp2`, `available`, `0` attachments) wastes `USD 8.0000/month` (`100%` of its provisioned charge).
-  - **Inferred / Pending Validation:** Running `t3.large` has a `downsize_target` of `t3.medium` (`USD 30.3680/month` potential reduction pending external CPU/RAM check); stopped `m5.large` continues incurring `USD 8.8000/month` across its two attached EBS volumes (`8 GB gp2 + 100 GB gp3`); `finops-demo-analytics-data` lacks an S3 lifecycle transition policy (`USD 0.0001/month` tiering delta on `12 MiB`).
-  - **Governance Gaps (`USD 0.00` direct savings):** Missing ownership tags on `finops-demo-compute-worker`, `finops-demo-orphaned-vol`, `finops-demo-analytics-data`, and baseline buckets, plus missing `NoncurrentVersionExpiration` on versioned `finops-demo-analytics-data`.
+  - **Confirmed Waste:** `finops-demo-orphaned-vol` (`80 GB gp2`, `available`, `0` attachments) wastes `USD 8.0000/month` (`100%` of its provisioned volume charge).
+  - **Inferred / Pending Validation:** Running `t3.large` has a `downsize_target` of `t3.medium` (`USD 30.3680/month` potential reduction pending external CPU/RAM validation); stopped `m5.large` continues incurring `USD 8.8000/month` across its two attached EBS volumes (`8 GB gp2 + 100 GB gp3`); `finops-demo-analytics-data` lacks an S3 lifecycle transition policy (`0.000123046875` unrounded / `USD 0.0001/month` displayed tiering delta on `12,582,912` bytes).
+  - **Governance Gaps (`USD 0.0000/month` direct savings):** Missing ownership tags on `finops-demo-compute-worker`, `finops-demo-orphaned-vol`, `finops-demo-analytics-data`, and baseline buckets (`FIN-TAG-MISSING-*`), plus missing `NoncurrentVersionExpiration` on versioned `finops-demo-analytics-data` (`FIN-S3-VERSION-RETENTION-*`).
 
 #### Stage 2: FINOPS ANALYSIS
 
 `analyze_cost_optimizations()` correlates inventory state, pricing catalog targets, and cross-resource EBS attachments:
 
-1. Flags `available` unattached EBS volume `finops-demo-orphaned-vol` as `confirmed` (`FIN-EBS-UNATTACHED-*`, `P1 High`, `delete_unattached_ebs_volume`).
-2. Cross-references `finops-demo-batch-standby` (`stopped`) against its `attached_volume_ids` (`finops-demo-standby-root`, `finops-demo-standby-data`) to attribute `USD 8.8000/month` in continuing storage cost (`FIN-EC2-STOPPED-EBS-*`, `inferred`, `P2 Medium`), staging `apply_ownership_tags` (`FinOpsReview=StoppedInstanceEBSReviewed`) rather than deleting attached volumes automatically.
+1. Flags `available` unattached EBS volume `finops-demo-orphaned-vol` as `confirmed` (`FIN-EBS-UNATTACHED-*`, `P1 High`, `delete_unattached_ebs_volume`). Note that `remediation.py` calls `ec2.delete_volume()` directly without creating an EBS snapshot; if an operator creates a snapshot beforehand for retention, snapshot storage costs are excluded/unavailable in ThreatGuard.
+2. Cross-references `finops-demo-batch-standby` (`stopped`) against its `attached_volume_ids` (`finops-demo-standby-root`, `finops-demo-standby-data`) to attribute `USD 8.8000/month` in continuing EBS storage cost (`FIN-EC2-STOPPED-EBS-*`, `inferred`, `P2 Medium`). **Important:** The implemented automated remediation action on this finding is `apply_ownership_tags` (`FinOpsReview=StoppedInstanceEBSReviewed`), which yields `USD 0.0000/month` by itself; realizing the `USD 8.8000/month` EBS reduction requires owner confirmation, backing up/retaining required data appropriately (e.g., AMI or snapshot), and separate approved volume decommissioning.
 3. Looks up `downsize_target` (`t3.medium` at `USD 0.0416/hr`) for running `t3.large` (`USD 0.0832/hr`) to calculate `USD 30.3680/month` potential savings (`FIN-EC2-OVERSIZED-*`, `inferred`, `P2 Medium`, `rightsize_ec2_instance`), explicitly marking CPU/memory utilization as unavailable in Moto.
-4. Inspects `finops-demo-analytics-data` (`has_lifecycle=False`, `Versioning=Enabled`, `12,582,912` bytes `STANDARD`) to compute the `STANDARD` (`USD 0.0230`) to `STANDARD_IA` (`USD 0.0125`) tiering delta (`FIN-S3-LIFECYCLE-*`, `inferred`, `USD 0.0001/month`) plus a governance finding for noncurrent version expiration (`FIN-S3-VERSION-RETENTION-*`, `confirmed`, `USD 0.0000/month`).
-5. Deduplicates savings per `service:resource_id` so governance tag findings (`USD 0.00`) never inflate or double-count compute/storage savings.
+4. Separately evaluates three distinct S3 conditions on `finops-demo-analytics-data`:
+   - `FIN-S3-LIFECYCLE-*` (`inferred`): `STANDARD` (`USD 0.0230/GB-mo`) to `STANDARD_IA` (`USD 0.0125/GB-mo`) transition delta (`0.000123046875` unrounded / `USD 0.0001/mo` rounded; excludes 30-day minimum duration, 128 KB minimum object-size billing, transition request fees, and retrieval fees).
+   - `FIN-S3-VERSION-RETENTION-*` (`confirmed`, `Governance only`, `USD 0.0000/mo`): missing `NoncurrentVersionExpiration` rule; monetary savings are not fabricated because `s3:ListObjectsV2` does not report noncurrent version byte counts separately.
+   - `FIN-TAG-MISSING-S3-*` (`confirmed`, `Governance only`, `USD 0.0000/mo`): missing FinOps ownership tag.
+5. Deduplicates savings per `service:resource_id` via `max(estimated_monthly_savings)` so governance tag findings (`USD 0.00`) never inflate or double-count compute/storage savings.
 
 #### Stage 3: AFTER RECOMMENDED OPTIMIZATION
 
-Applying all cost-reducing recommendations (subject to external utilization validation for `inferred` findings and human approval in `SOCStore`) yields the following before-and-after projection:
+Assuming all cost-reducing recommendations are validated and approved (including external CPU/RAM validation for `t3.large` rightsizing, owner-approved decommissioning of the stopped instance's attached EBS volumes after appropriate data backup, and deletion of the unattached volume without ongoing snapshot fees), the projected before-and-after breakdown is:
 
 | Resource | Before Cost | Recommended Action | After Estimated Cost | Estimated Savings |
 |---|---:|---|---:|---:|
 | `finops-demo-compute-worker` (`EC2 t3.large`, `running`, `730h`) | USD 60.7360/mo | Validate external CPU/RAM; rightsize `t3.large -> t3.medium` (`FIN-EC2-OVERSIZED`, inferred) + apply ownership tags | USD 30.3680/mo | USD 30.3680/mo |
-| `finops-demo-batch-standby` (`EC2 m5.large`, `stopped`) + attached `standby-root` (`8 GB gp2`) & `standby-data` (`100 GB gp3`) | USD 8.8000/mo (`USD 0.0000` EC2 + `USD 0.8000` + `USD 8.0000` EBS) | Confirm with owner; tag review (`apply_ownership_tags`) and archive via AMI/snapshot before decommissioning volumes (`FIN-EC2-STOPPED-EBS`, inferred) | USD 0.0000/mo | USD 8.8000/mo |
-| `finops-demo-orphaned-vol` (`EBS 80 GB gp2`, `available`) | USD 8.0000/mo | Snapshot if needed and delete unattached EBS volume (`delete_unattached_ebs_volume`, `FIN-EBS-UNATTACHED`, confirmed) | USD 0.0000/mo | USD 8.0000/mo |
+| `finops-demo-batch-standby` (`EC2 m5.large`, `stopped`) + attached `standby-root` (`8 GB gp2`) & `standby-data` (`100 GB gp3`) | USD 8.8000/mo (`USD 0.0000` EC2 + `USD 0.8000` + `USD 8.0000` EBS) | Tag for FinOps review (`apply_ownership_tags`, `USD 0.00` alone); archive/back up needed data and decommission attached volumes after owner approval (snapshot costs excluded/unavailable) | USD 0.0000/mo *(excludes any retained backup/snapshot charges)* | USD 8.8000/mo *(requires approved volume decommissioning)* |
+| `finops-demo-orphaned-vol` (`EBS 80 GB gp2`, `available`) | USD 8.0000/mo | Confirm no retention needed (create snapshot separately if required; snapshot fees excluded) and delete unattached EBS volume (`delete_unattached_ebs_volume`, `FIN-EBS-UNATTACHED`, confirmed) | USD 0.0000/mo *(excludes any retained snapshot charges)* | USD 8.0000/mo |
 | `finops-demo-worker-root` (`EBS 8 GB gp2`, `in-use`) | USD 0.8000/mo | Retain (active root volume for compute worker; `Owner` tag present) | USD 0.8000/mo | USD 0.0000/mo |
-| `finops-demo-analytics-data` (`S3`, `12,582,912` B `STANDARD`, versioned) | USD 0.0003/mo | Apply 30-day `STANDARD -> STANDARD_IA` lifecycle + 90-day noncurrent expiration + ownership tags (`apply_s3_lifecycle_policy`) | USD 0.0002/mo | USD 0.0001/mo |
-| `finops-demo-archive-logs` (`S3`, `3,145,728` B `STANDARD`, lifecycle active) | USD 0.0001/mo | Retain (lifecycle rule and `Owner` tag already configured) | USD 0.0001/mo | USD 0.0000/mo |
+| `finops-demo-analytics-data` (`S3`, `12,582,912` B `STANDARD`, versioned) | USD 0.0003/mo *(0.00026953125 unrounded)* | Apply 30-day `STANDARD -> STANDARD_IA` lifecycle (`apply_s3_lifecycle_policy`); add 90-day noncurrent expiration & ownership tags (`USD 0.00` governance) | USD 0.0001/mo *(0.000146484375 unrounded)* | USD 0.0001/mo *(0.000123046875 unrounded)* |
+| `finops-demo-archive-logs` (`S3`, `3,145,728` B `STANDARD`, lifecycle active) | USD 0.0001/mo *(0.0000673828125 unrounded)* | Retain (lifecycle rule and `Owner` tag already configured) | USD 0.0001/mo | USD 0.0000/mo |
 | Baseline Assets (`student-records-demo*`, `user/intern-dev`, `main-trail`) | USD 0.0000/mo | Apply governance ownership tags / S3 lifecycle baseline rules (`USD 0.00` cost impact) | USD 0.0000/mo | USD 0.0000/mo |
-| **Portfolio Total (Simulated `finops-demo` + Baseline)** | **USD 78.3364/mo** | **Combined confirmed + inferred optimization plan** | **USD 31.1683/mo** | **USD 47.1681/mo** |
+| **Portfolio Total (Simulated `finops-demo` + Baseline)** | **USD 78.3364/mo** *(78.3363 unrounded)* | **Combined confirmed + inferred optimization plan** | **USD 31.1683/mo** *(31.1682 unrounded)* | **USD 47.1681/mo** *(47.1681 unrounded)* |
+
+> **Rounding Note:** `estimator.py` and `optimizer.py` round individual resource monthly costs and savings to 4 decimal places (`round(..., 4)`). For `finops-demo-analytics-data`, `0.00026953125` (`STANDARD`) minus `0.000123046875` (`STANDARD -> STANDARD_IA` savings) equals `0.000146484375` (`USD 0.0001/mo` when rounded to 4 decimal places). At portfolio level, `78.3364 - 47.1681 = USD 31.1683/mo` (`31.1682/mo` from unrounded totals).
 
 #### Distinguishing Cost States in ThreatGuard
 
 ThreatGuard explicitly separates four cost states across `cost_overview`, `before_after_cost_comparison`, and `remediation_summary`:
 
 1. **Initial Estimated Cost (`current_estimated_monthly_cost`):** `USD 78.3364/month` (`USD 940.0368/year`) from current observed inventory and pricing assumptions.
-2. **Recommended Optimized Cost (`optimized_estimated_monthly_cost`):** `USD 31.1683/month` (`USD 374.0196/year`) if all `confirmed` and `inferred` cost findings were executed.
+2. **Recommended Optimized Cost (`optimized_estimated_monthly_cost`):** `USD 31.1683/month` (`USD 374.0196/year`) if all `confirmed` and `inferred` cost findings were executed (excluding unmodeled snapshot/AMI retention or S3 transition/retrieval fees).
 3. **Potential Savings (`potential_monthly_savings` / `potential_annual_savings`):** `USD 47.1681/month` (`USD 566.0172/year`, **`60.21%`** estimated reduction) — a projection, not yet realized.
-4. **Realized Savings (`realized_monthly_savings`):** Starts at **`USD 0.0000/month`**. Increases only when an operator stages a `FIN-*` task, approves it (`POST /api/remediations/<id>/approve`), applies it (`POST /api/remediations/<id>/apply`), and ThreatGuard's independent verifier returns `VerificationState.PASS` (for example, deleting `finops-demo-orphaned-vol` and confirming `PASS` realizes `USD 8.0000/month`).
+4. **Realized Savings (`realized_monthly_savings`):** Starts at **`USD 0.0000/month`**. Increases only when an operator stages a `FIN-*` task, approves it (`POST /api/remediations/<id>/approve`), applies it (`POST /api/remediations/<id>/apply`), and ThreatGuard's independent verifier returns `VerificationState.PASS` (for example, deleting `finops-demo-orphaned-vol` and confirming `PASS` realizes `USD 8.0000/month`, whereas approving `FIN-EC2-STOPPED-EBS` tagging yields `USD 0.00` automated realized savings until volumes are separately decommissioned).
 
 ---
 
@@ -907,351 +942,393 @@ Default `safe_setup()` initializes only minimal baseline simulator assets (`stud
 
 ## 21. Operator Authentication and Access Control
 
-ThreatGuard implements a defense-in-depth authorization model that clearly separates public observation from privileged operational control. The platform enforces least-privilege role boundaries, cryptographic session tokens, anti-CSRF validation, and strict offline simulation safety guards.
+ThreatGuard separates unauthenticated read-only observation from privileged state-modifying operations using constant-time API-key verification, server-managed browser sessions, anti-CSRF validation, and Moto endpoint isolation (`backend/security.py`, `backend/aws_guard.py`).
 
 ### 21.1 Core Concepts: Master API Key, Operator Credential, and Session Cookie
 
-Understanding the security model requires distinguishing between the three authentication tokens used in ThreatGuard:
+Understanding the security model requires distinguishing between the four tokens used in ThreatGuard:
 
 | Entity | Purpose | Storage & Lifetime | Transmission Mechanism |
 | :--- | :--- | :--- | :--- |
-| **Master API Key** (`CG_API_KEY` / `_ACTIVE_API_KEY`) | Server-side root authorization secret for machine-to-machine, CLI, and automated test suite access. | Stored server-side in environment variable `CG_API_KEY` or file `.cg_key` (`chmod 0600`). Persistent across server restarts. | Sent in `X-API-Key` or `Authorization: Bearer <token>` HTTP request headers. Never exposed to browser scripts. |
-| **Operator Access Credential** | Secret submitted by human operators into the web dashboard login dialog to authenticate a privileged session. | Entered into the client dialog; validated server-side in constant time against the master API key. Never stored in browser storage. | Sent once via `POST /api/auth/login` payload `{"key": "<credential>"}`. Cleared from memory immediately after submission. |
-| **Session Cookie** (`cg_session`) | Ephemeral server-managed browser session token issued upon successful operator authentication. | Managed server-side in `SessionStore` (thread-safe, 8-hour rolling TTL). Client stores as an `HttpOnly`, `SameSite=Lax` cookie. | Handled automatically by the browser with `credentials: "include"`. Inaccessible to JavaScript to prevent XSS credential theft. |
-| **Anti-CSRF Token** (`X-CSRF-Token`) | Cryptographically random per-session token tied to the authenticated operator session. | Stored in memory within the active browser tab; validated server-side against the session record. | Sent in `X-CSRF-Token` header on state-modifying requests (`POST`, `PUT`, `DELETE`). |
+| **Master API Key** (`CG_API_KEY` / `_ACTIVE_API_KEY`) | Server-side authorization secret for programmatic API calls, CLI, and automated tests. | Read from `CG_API_KEY` env var or `.cg_key` at repository root (auto-generated on startup if absent). Persistent across restarts. | Sent in `X-API-Key` or `Authorization: Bearer <token>` headers. Never sent in `/api/auth/session` or HTML responses. |
+| **Operator Access Credential** | Secret submitted by human operators into the dashboard login modal. | Entered into the login modal; compared server-side via `secrets.compare_digest` against `_ACTIVE_API_KEY`. Not persisted in browser storage. | Sent once via `POST /api/auth/login` JSON payload (`key`, `token`, or `password`). |
+| **Session Cookie** (`cg_session`) | Server-managed browser session token issued upon successful operator login. | Stored in memory inside `SessionStore` (8-hour TTL = `28800`s). Set with `HttpOnly`, `SameSite=Lax`, and `Secure=request.is_secure`. | Sent automatically by the browser on same-origin requests (`credentials: "include"`). |
+| **Anti-CSRF Token** (`X-CSRF-Token`) | Per-session random 24-byte hex token (`secrets.token_hex(24)`) bound to `cg_session`. | Stored in `SessionStore` and held in browser tab memory (`window.CG_CSRF_TOKEN`). | Sent in `X-CSRF-Token` header on state-modifying cookie requests (`POST`, `PUT`, `DELETE`, `PATCH`). |
 
 ### 21.2 Public Viewer Access (Public Observer Mode)
 
-By default, ThreatGuard runs in **Public Observer Mode** (`[PUBLIC DEMO]`). Unauthenticated visitors, university examiners, and external evaluators have unrestricted read-only visibility into:
+By default, ThreatGuard runs in **Public Observer Mode** (`[PUBLIC DEMO]`). Unauthenticated visitors have read-only access to all dashboard `GET` views and JSON endpoints, including:
 
-- Operational security posture scores and telemetry throughput graphs (`#overview`).
-- Streaming CloudTrail event records and raw event JSON drawers (`#events`).
-- Security findings catalog, rule traces, and evidence payloads (`#findings`).
-- Full SOC alert investigation queues and severity distributions (`#alerts`).
-- Security incident lifecycle workspaces and timeline notes (`#incidents`).
-- Detection model card, feature definitions, and controlled benchmark curves (`#threats`).
-- Complete IAM capability graph topology, multi-hop attack paths, and blast-radius reports (`#graph`).
-- Tamper-evident SHA-256 cryptographic audit ledger and chain verification (`#audit`).
-- Architectural, cost, and presentation views (`#cost`, `#architecture`, `#demo`, `#portfolio`).
+- Security posture score, resource compliance checks, and AWS/Moto account ID (`GET /api/state`, masked when `CG_MASK_IDS=1` in live mode; `123456789012` in Moto).
+- Streaming telemetry events (`#events`), core findings (`#findings`), SOC alerts (`#alerts`), security incidents (`#incidents`), and remediation tasks (`#remediation`).
+- Detection model metadata and benchmark metrics (`#threats`), IAM capability graph topology/paths/blast radius (`#graph`), SHA-256 audit log entries (`#audit`), and Cost Intelligence / report snapshots (`#cost`).
+- Guided architecture and viva endpoints (`#architecture`, `#demo`, `#portfolio`).
 
-Public observer requests require no credentials, set no tracking cookies, and never expose internal infrastructure secrets or cloud account credentials.
+**Information Exposure Boundary:** Public observer endpoints do **not** return `CG_API_KEY`, `.cg_key`, `TG_TOKEN`, or AWS secret credentials, and `audit` lines pass through `redact_sensitive_data()`. However, unauthenticated callers **can** read simulated/observed infrastructure IDs, incident summaries, finding details, IAM graph structure, audit log text, and cost reports; if deployed on a shared network rather than `localhost`, read endpoints should be placed behind an authenticating reverse proxy.
 
 ### 21.3 IAM Attack Graph Read-Only Access
 
-The IAM capability graph engine (`/api/graph`, `/api/graph/paths/<principal_id>`, `/api/graph/all-paths`, `/api/graph/blast-radius/<target_id>`, `/api/graph/stats`) is strictly classified as a read-only analytical subsystem. Public visitors can:
-
-- Zoom, pan, and filter nodes across users, roles, policies, and cloud resources.
-- Select arbitrary principals (e.g. `user/intern-dev`) to compute and visualize multi-hop privilege escalation trajectories to `role/admin-role`.
-- Calculate transitive blast radius metrics, inspecting reachable resources and exposed sensitive data tallies.
-
-Graph exploration does not modify cloud configurations or database state and therefore does not require operator authorization.
+The IAM capability graph endpoints (`GET /api/graph`, `/api/graph/paths/<principal_id>`, `/api/graph/all-paths`, `/api/graph/blast-radius/<target_id>`, `/api/graph/stats`) perform read-only analysis over the in-memory `IAMCapabilityGraph` (or refresh topology from active Moto/AWS clients when `?refresh=1`) and do not require operator authentication.
 
 ### 21.4 Privileged Operations Requiring Operator Authorization
 
-Operator authentication elevates the session to authorize state-modifying operational actions. Unauthenticated requests to any of the following endpoints fail with HTTP 401 Unauthorized:
+All state-modifying `POST` endpoints decorated with `@require_auth` reject unauthenticated requests with **HTTP 401 Unauthorized** (and cookie-authenticated requests lacking a valid `X-CSRF-Token` with **HTTP 403 Forbidden**):
 
-1. **Attack Simulation & FinOps Demo Control:** Triggering misconfiguration attacks (`/api/attack/<resource_id>`), launching isolated attack lab scenarios (`/api/scenarios/<id>/launch`), and loading or resetting the FinOps Demo Scenario (`/api/cost/demo-scenario/load`, `/api/cost/demo-scenario/reset`).
-2. **Cost Optimization Reporting & Remediation Staging:** Generating persisted Cost Optimization Reports (`/api/cost/reports/generate`) and staging cost remediation tasks (`/api/cost/findings/<id>/remediate`).
-3. **Remediation Approval:** Authorizing proposed remediation task diffs via `/api/remediations/<id>/approve`.
-4. **Remediation Execution:** Dispatching approved remediation playbooks against the cloud environment via `/api/remediations/<id>/apply`.
-5. **Configuration Rollback:** Restoring pre-remediation configuration snapshots via `/api/remediations/<id>/rollback`.
-6. **Incident Lifecycle Escalation:** Progressing incident stages (Triage $\to$ Investigation $\to$ Containment $\to$ Remediation $\to$ Verification $\to$ Closed) or appending forensic notes via `/api/incidents/<id>/action`.
+1. **Core Simulation, Decision & Rollback (`app.py`, `backend/dashboard_api.py`):** `/api/attack/<k>`, `/api/decide/<k>/<d>`, `/api/rollback/<k>`.
+2. **CloudTrail Dataset Replay (`backend/replay.py`):** `/api/replay/<dataset_id>`.
+3. **Simulation Lab (`backend/scenarios/api.py`):** `/api/scenarios/<id>/launch`, `/api/scenarios/runs/<run_id>/analyze`, `/remediate`, `/verify`, `/reset`, `/api/scenarios/custom`, and `/api/scenarios/validate-policy`.
+4. **SOC Alerts, Incidents & Remediations (`backend/soc/api.py`):** `/api/alerts/<id>/action`, `/api/alerts/<id>/escalate`, `/api/incidents`, `/api/incidents/<id>/action`, `/api/remediations/<id>/approve`, `/apply`, `/verify`, `/rollback`.
+5. **FinOps Reporting, Remediation Staging & Demo Control (`backend/cost/api.py`):** `/api/cost/reports/generate`, `/api/cost/findings/<id>/remediate`, `/api/cost/demo-scenario/load`, `/api/cost/demo-scenario/reset`.
 
 ### 21.5 Operator Credential Configuration, Storage, and Generation Procedure
 
-ThreatGuard automatically manages operator credentials according to strict security invariants:
-
-1. **Automatic Credential Initialization:**
-   On server startup, `backend/security.py` checks for an existing credential in the following order:
-   - Environment variable `CG_API_KEY`: If present and matching valid token format (16-256 alphanumeric characters), it is adopted as the active key.
-   - Persistent secret file `.cg_key`: If the file exists at project root (`C:\cloudguardian\.cg_key`), its token is safely loaded (bounded file read $\le 1024$ bytes).
-   - Dynamic token generation: If neither is found, the server automatically generates a high-entropy 24-byte hex token (`secrets.token_hex(24)`), writes it to `.cg_key`, and sets file permissions to owner-only read/write (`0600`).
+1. **Automatic Credential Initialization (`backend/security.py`):**
+   At module import, `_init_active_api_key()` resolves `_ACTIVE_API_KEY` in the following order:
+   - Environment variable `CG_API_KEY`: Adopted if non-empty and matching `^[A-Za-z0-9_\-]{16,256}$`.
+   - Local secret file `.cg_key`: Loaded from project root if present, non-empty, `<= 1024` bytes, and matching `RE_VALID_KEY_FORMAT`.
+   - Dynamic token generation: If neither is valid, generates `secrets.token_hex(24)` (48 hex characters / 192 bits) and writes it to `.cg_key` using standard Python file open (`open(key_file, "w", encoding="utf-8")`; POSIX `0600` permissions are **not** explicitly enforced in code, so operators on multi-user hosts should restrict file permissions manually or pass `CG_API_KEY` via environment).
 2. **Explicit Operator Key Configuration:**
-   Administrators can explicitly define a known operator credential by setting `CG_API_KEY` in the local `.env` configuration file or shell environment:
+   Set `CG_API_KEY` in `.env` or your shell environment before launching `app.py`:
    ```powershell
-   $env:CG_API_KEY = "<your-operator-token>"
+   $env:CG_API_KEY = "<your-16-to-256-char-operator-token>"
    ```
 3. **Credential Storage Safety Rules:**
-   - `.cg_key` and `.env` are strictly excluded from version control via `.gitignore` and `.dockerignore`.
-   - Never commit, push, or publish credentials, API keys, or `.cg_key` files.
-   - Pre-commit secret scanning hooks (`python scripts/security/scan_secrets.py`) enforce zero exposed secrets across all tracked files.
+   - `.cg_key` and `.env` are excluded from Git tracking via `.gitignore`.
+   - Never commit, push, or publish `.cg_key`, `.env`, or API tokens.
+   - Run `scripts/security/scan_secrets.py` and `scripts/gitleaks_precommit.py` before committing.
 
 ### 21.6 Operator Login and Logout Workflow
 
-1. **Initiate Login:** Click the **Operator Login** button in the top-right header navigation. The modal dialog opens, focusing the password input.
-2. **Enter Credential:** Enter the configured operator access credential into the dialog.
-3. **Submit Authentication:** Click **Authenticate** (or press Enter). The client sends `POST /api/auth/login` containing `{"key": "<credential>"}`.
-   - The submit button is locked during transit to prevent duplicate in-flight requests.
-   - The backend validates the credential in constant time (`secrets.compare_digest`) to prevent timing side-channel attacks.
-4. **Session Establishment:** Upon successful verification (HTTP 200):
-   - The server creates an 8-hour session in `SessionStore` and returns an `HttpOnly`, `SameSite=Lax` session cookie (`cg_session`) along with a per-session `csrf_token`.
-   - The UI updates the header badge to `[OPERATOR]` (`class="tg ok"`), replaces "Operator Login" with "Logout", and enables privileged controls.
-   - A confirmation toast displays: *"Operator authenticated successfully."*
-5. **Termination (Logout):** Click **Logout**. The client submits `POST /api/auth/logout`.
-   - The server removes the session from memory and issues an expired `Set-Cookie` header.
-   - The UI immediately reverts to `[PUBLIC DEMO]` mode and restores the "Operator Login" button.
+1. **Initiate Login:** Click **Operator Login** in the top-right header to open the authentication modal.
+2. **Enter Credential & Submit:** Submit the operator token (`POST /api/auth/login` with `{"key": "<credential>"}`). The backend validates in constant time (`secrets.compare_digest`).
+3. **Session Establishment (HTTP 200):** `SessionStore.create_session()` issues a 32-byte hex `session_id` (`cg_session` cookie with `HttpOnly`, `SameSite=Lax`, `Secure=request.is_secure`, `max_age=28800`) and a 24-byte hex `csrf_token`. The UI badge updates to `[OPERATOR]`.
+4. **Termination (Logout):** Clicking **Logout** submits `POST /api/auth/logout`, removing the session from `SessionStore` and clearing `cg_session` (`expires=0`).
 
 ### 21.7 Session Expiration and Automatic Reconciliation
 
-- **Server-Side TTL:** Operator sessions have an 8-hour maximum lifetime (`28800` seconds).
-- **In-Memory Cleanup:** Expired sessions are lazily purged during active lookups and session creations.
-- **Client-Side Polling:** The web dashboard periodically verifies session validity via `/api/auth/session` every 30 seconds.
-- **Graceful Downgrade:** If a session expires while an operator is viewing the dashboard, the client automatically downgrades the interface to Public Observer Mode without reloading the page or losing current view state.
-- **Unauthorized Action Interception:** If an operator attempts a privileged action after session expiry, the request fails with HTTP 401. The frontend intercepts the 401 response, shows an informative notification (*"Operator authentication required for this action."*), and re-opens the login dialog.
+- **Server-Side TTL:** `SessionStore` enforces an 8-hour (`28800`-second) lifetime; expired entries are purged lazily during `create_session()` and `get_session()`. Note that `SessionStore` is in-memory, so restarting `app.py` invalidates active browser sessions.
+- **Client-Side Polling:** The dashboard polls `GET /api/auth/session` periodically and downgrades to Public Observer Mode if a session expires; any `401` on a privileged request prompts re-authentication.
 
 ### 21.8 Cross-Site Request Forgery (CSRF) Protection
 
-State-changing HTTP requests originating from browser sessions are strictly guarded against CSRF attacks:
-
-- Upon authentication, the server generates a cryptographically random 24-byte hex token stored in the server session record and delivered in the login JSON response.
-- Browser scripts store this token in memory (`window.CG_CSRF_TOKEN`) and attach it to privileged fetch requests in the `X-CSRF-Token` header.
-- The server validates that the header token matches the registered token of the active session cookie (`is_csrf_valid(req)`).
-- Any mutating request from a browser session that omits `X-CSRF-Token` or supplies an invalid token is rejected with **HTTP 403 Forbidden** (`CSRF validation failed: missing or invalid CSRF token`).
-- Programmatic API requests supplying the master API key via `X-API-Key` or `Authorization: Bearer` are exempt from CSRF checks.
+- Cookie-authenticated mutating requests (`POST`, `PUT`, `DELETE`, `PATCH`) must include the `X-CSRF-Token` header matching the active `SessionStore` record (`is_csrf_valid(req)`), or `@require_auth` returns **HTTP 403 Forbidden**.
+- Requests authenticating directly via `X-API-Key` or `Authorization: Bearer <token>` headers are exempt from `X-CSRF-Token` checks because browsers do not attach custom authorization headers automatically.
+- For automated test-harness compatibility, `is_authenticated()` and `is_csrf_valid()` also accept `_ACTIVE_API_KEY` supplied directly in the `cg_session` cookie; production browser clients always receive an opaque `SessionStore` token instead.
 
 ### 21.9 Local Moto Simulator and AWS Safety Guards
 
-ThreatGuard provides multi-layer isolation to prevent accidental mutation of real-world cloud resources:
+ThreatGuard enforces multiple isolation checks in `backend/aws_guard.py`, `app.py`, `backend/cost/remediation.py`, and `backend/cost/demo_scenario.py`:
 
-- **Isolated Local Emulation:** Operates against a local Moto AWS emulator running on `http://127.0.0.1:5000`, providing zero-cost, fully reproducible IAM, S3, CloudTrail, and EC2 simulation.
-- **Boto3 Endpoint Interception (`backend/aws_guard.py`):** Forces Boto3 clients to connect exclusively to the local Moto emulator using mock credentials (`AKIAIOSFODNN7EXAMPLE`) and region `us-east-1`.
-- **Live AWS Safety Guard (`CG_ALLOW_LIVE_SETUP=1`):** Any attempt to execute mutating provisioning scripts against a live AWS account without explicitly opting in via `CG_ALLOW_LIVE_SETUP=1` raises a fatal `RuntimeError`, guaranteeing that live cloud environments cannot be modified accidentally.
+- **Endpoint Validation (`validate_endpoint_url`):** When `CG_LIVE_AWS != "1"`, `get_aws_client()` validates `AWS_ENDPOINT_URL` (default `http://127.0.0.1:5000`), explicitly rejects `amazonaws.com` or `.aws` domains, requires a loopback/local emulator host (`127.0.0.1`, `localhost`, `::1`, `0.0.0.0`, `mock*`, `moto*`), and injects dummy Moto credentials (`aws_access_key_id="test"`, `aws_secret_access_key="test"`).
+- **Live Setup Guard (`safe_setup`):** When `CG_LIVE_AWS=1` and `CG_ALLOW_LIVE_SETUP != "1"`, `safe_setup()` logs a security alert and returns `(False, {}, msg)` so baseline demo resources are never created automatically in live AWS.
+- **Live Attack & FinOps Mutation Blocks:** In `CG_LIVE_AWS=1` mode, `POST /api/attack/<k>` returns HTTP `403`, `load_finops_demo_scenario` / `reset_finops_demo_scenario` raise `PermissionError` (HTTP `403`), and `backend/cost/remediation.py` executors raise `RuntimeError` to prevent FinOps mutations against live AWS. Enabling `CG_DRY_RUN=1` additionally skips cloud mutations in `safe_execute_remediation()`. *(Note: if `CG_LIVE_AWS=1` is enabled without `CG_DRY_RUN=1`, core rule remediation endpoints `/api/decide/<k>/ok` and `/api/remediations/<id>/apply` for core rules `R` will invoke `R[k]["fix"]` directly when authorized by an authenticated operator.)*
 
 ### 21.10 Troubleshooting Authentication Issues
 
-- **HTTP 401 Unauthorized on Login:** Verify that the entered credential matches `CG_API_KEY` (if defined in environment) or the exact token stored in `.cg_key`. Ensure there are no leading or trailing whitespace characters.
-- **HTTP 403 Forbidden on Privileged Action:** Indicates a CSRF validation failure. Refresh the browser page or re-authenticate to obtain a fresh CSRF token. Ensure third-party browser extensions are not stripping `X-CSRF-Token` request headers.
-- **Session Lost on Browser Restart:** By design, session cookies are scoped to the browser session and server memory. Re-authenticating via the Operator Login dialog re-establishes an operator session.
-- **Cannot Locate `.cg_key`:** The file is created automatically at the repository root upon the first execution of `python app.py`. If lost or deleted, restarting the application server generates a new token automatically.
+- **HTTP 401 Unauthorized on Login:** Verify the entered credential matches `CG_API_KEY` (if configured) or `.cg_key` without extra whitespace.
+- **HTTP 403 Forbidden on Privileged Action:** Indicates a missing or stale `X-CSRF-Token` (for example, after server restart); refresh the page and sign in again.
+- **Cannot Locate `.cg_key`:** `.cg_key` is generated at the repository root on first startup when `CG_API_KEY` is unset.
 
 ### 21.11 Security Precautions
 
-- Never commit `.cg_key`, `.env`, or credential files to GitHub or public repositories.
-- Run `python scripts/security/scan_secrets.py` before committing changes to verify zero secret exposure.
-- In production deployments, ensure ThreatGuard runs behind a reverse proxy enforcing TLS/HTTPS with the `Secure` cookie flag enabled.
-- For multi-operator enterprise environments, rotate the master API key periodically by updating `CG_API_KEY` and restarting the application daemon.
+- Never commit `.cg_key`, `.env`, or credentials to version control.
+- Restrict filesystem permissions on `.cg_key` and `.env` if running on a shared machine.
+- Run `python scripts/security/scan_secrets.py` before committing changes.
+- Because public `GET` routes expose operational telemetry, run behind TLS and an authenticating reverse proxy if exposing ThreatGuard beyond `localhost`.
 
 ---
 
 ## 22. Installation and Configuration
 
 ### System Prerequisites
+
 - **Operating System:** Windows 10/11, macOS, or Linux
-- **Python:** Version 3.11 or 3.12 (Python 3.12 verified in local environment)
+- **Python:** Version 3.11 or 3.12 (`3.12` used in the recorded environment)
 - **Git:** Version 2.30+
 
-### Verified Windows Setup (Existing `.venv` or Clean Clone)
+### Option A — Fresh Clone (No Virtual Environment Yet)
+
+#### Windows PowerShell
 
 ```powershell
-# 1. Activate the Python virtual environment
+# 1. Create and activate a Python virtual environment
+python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 
-# If initializing a fresh environment:
-# python -m venv .venv
-# .\.venv\Scripts\Activate.ps1
-# python -m pip install --upgrade pip
-
-# 2. Install package dependencies
+# 2. Upgrade pip and install pinned dependencies
+python -m pip install --upgrade pip
 pip install -r requirements.txt
 
-# 3. Copy environment configuration template
-Copy-Item .env.example .env
+# 3. Create .env from template ONLY if .env does not already exist
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 ```
 
-### Environment Variables (`.env.example`)
+#### Linux / macOS (`bash` / `zsh`)
 
-| Variable | Default | Purpose |
+```bash
+# 1. Create and activate a Python virtual environment
+python3 -m venv .venv
+source .venv/bin/activate
+
+# 2. Upgrade pip and install pinned dependencies
+python -m pip install --upgrade pip
+pip install -r requirements.txt
+
+# 3. Create .env from template ONLY if .env does not already exist
+[ -f .env ] || cp .env.example .env
+```
+
+### Option B — Existing Virtual Environment
+
+*(Never overwrite an existing `.env` or `.cg_key` file; both preserve local operator configuration and tokens.)*
+
+#### Windows PowerShell
+
+```powershell
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
+```
+
+#### Linux / macOS (`bash` / `zsh`)
+
+```bash
+source .venv/bin/activate
+pip install -r requirements.txt
+[ -f .env ] || cp .env.example .env
+```
+
+### Environment Variables (`.env.example` & Optional Overrides)
+
+| Variable | Default in `.env.example` / Code | Purpose |
 | :--- | :--- | :--- |
-| `AWS_ENDPOINT_URL` | `http://127.0.0.1:5000` | Local Moto simulator endpoint used by `backend/aws_guard.py`. |
-| `CG_LIVE_AWS` | `0` | Keeps execution isolated to local Moto (`1` opts into live read probes). |
-| `CG_ALLOW_LIVE_SETUP` | `0` | Must be explicitly set to `1` to permit mutating live AWS operations. |
-| `CG_DRY_RUN` | `0` | Enables dry-run mode for guarded cloud operations. |
-| `CG_MASK_IDS` | `1` | Controls identifier masking inside exported/rendered telemetry views. |
+| `CG_LIVE_AWS` | `0` | Keeps execution isolated to local Moto (`1` opts into live AWS boto3 clients). |
+| `CG_DRY_RUN` | `0` | Enables dry-run mode preventing cloud mutations in guarded remediations/attacks. |
+| `CG_ALLOW_LIVE_SETUP` | `0` | Must be explicitly set to `1` to permit `safe_setup()` provisioning when `CG_LIVE_AWS=1`. |
+| `CG_MASK_IDS` | `1` | Masks 12-digit account IDs, AWS keys, and Telegram tokens in logs/audit strings. |
+| `CG_API_KEY` | *(empty -> auto-generated)* | Optional static operator token; if empty/unset, generated into `.cg_key`. |
 | `CG_BUCKET` | `student-records-demo` | Baseline S3 bucket initialized by `safe_setup()`. |
-| `CG_API_KEY` | *(auto-generated)* | Optional operator token; auto-generated into local `.cg_key` when unset. |
-| `CG_BASELINE` | `1` | Enables baseline telemetry replay generation when running in simulator mode. |
+| `AWS_ENDPOINT_URL` | `http://127.0.0.1:5000` *(optional override)* | Local Moto simulator URL validated by `backend/aws_guard.py`. |
+| `AWS_PROFILE` | *(commented out)* | Optional AWS CLI profile name for live AWS mode only. |
+| `CG_PRICING_DATASET_PATH` | `backend/cost/pricing_dataset.json` *(optional override)* | Custom JSON pricing dataset path for `load_pricing_catalog()`. |
+| `TG_TOKEN` | *(empty)* | Optional Telegram Bot token for inline HITL approval alerts. |
+| `TG_CHAT_ID` | *(empty)* | Optional authorized Telegram chat ID. |
+| `TG_ALLOWED_USERS` | *(empty)* | Optional comma-separated allowlist of authorized Telegram user IDs. |
+| `CG_BASELINE` | `1` | Enables background simulated baseline telemetry generation in simulator mode. |
+| `CG_VIDEO_URL` | *(empty)* | Optional walkthrough video URL surfaced in `/api/state`. |
 
 ---
 
 ## 23. Running the Application
 
-ThreatGuard operates with a decoupled two-process architecture (local Moto simulator + Flask application server). Two terminal sessions are required:
+ThreatGuard uses a decoupled two-process local architecture: the **Moto AWS simulator** on port `5000` and the **Flask application server** on port `8000` (with background CIS scanner, posture loop, and optional baseline traffic threads). Two terminals are required:
 
-### Terminal 1 — Start the Moto AWS Emulator
+### Terminal 1 — Start the Moto AWS Emulator (Port `5000`)
 
+**Windows PowerShell:**
 ```powershell
-.venv\Scripts\python.exe -m moto.server -p 5000
+.\.venv\Scripts\python.exe -m moto.server -p 5000
 ```
+
+**Linux / macOS:**
+```bash
+.venv/bin/python -m moto.server -p 5000
+```
+
 *Wait until Moto outputs:* `* Running on http://127.0.0.1:5000`
 
-### Terminal 2 — Start the ThreatGuard Application
+### Terminal 2 — Start the ThreatGuard Flask Server (Port `8000`)
 
+**Windows PowerShell:**
 ```powershell
-.venv\Scripts\python.exe app.py
+.\.venv\Scripts\python.exe app.py
 ```
+
+**Linux / macOS:**
+```bash
+.venv/bin/python app.py
+```
+
 *Wait until Flask outputs:* `* Running on http://127.0.0.1:8000`
 
-### Local Service URLs
+*(If Moto is not running on port `5000`, `app.py` logs `"Simulator offline: Moto not detected on port 5000; starting in offline demonstration mode."` and serves the default seeded topology and offline dashboard views.)*
+
+### Local Service URLs & Interactive Dashboard Views
 
 - **ThreatGuard Dashboard:** `http://127.0.0.1:8000` (also reachable at `http://localhost:8000`)
 - **Local Moto AWS Simulator:** `http://127.0.0.1:5000`
-
-### Interactive Dashboard Views
-
-- **Security Overview (`#overview`):** `http://127.0.0.1:8000/#overview` — Posture score, event throughput, active KPIs, and Cost Intelligence summary.
-- **Cost Intelligence & Optimization (`#cost`):** `http://127.0.0.1:8000/#cost` — Resource-level estimates, FinOps findings, collapsible Report History, and 11-section reports.
-- **Simulation Lab & FinOps Demo (`#lab`):** `http://127.0.0.1:8000/#lab` — Attack Simulation Library (12 scenarios), IAM Policy Workbench, and operator-controlled FinOps Demo Scenario.
+- **Security Overview (`#overview`):** `http://127.0.0.1:8000/#overview`
+- **Cost Intelligence & Optimization (`#cost`):** `http://127.0.0.1:8000/#cost`
+- **Simulation Lab & FinOps Demo (`#lab`):** `http://127.0.0.1:8000/#lab`
 - **Portfolio, Viva & Architecture Views (`#portfolio`, `#demo`, `#architecture`):** Guided walkthroughs and technical pipeline documentation.
 
 ### Common Startup Troubleshooting
 
-- **Port 5000 Already in Use:** If another process occupies port 5000, free the port or configure `AWS_ENDPOINT_URL` to match the simulator port.
+- **Port 5000 Already in Use:** Free port `5000` or set `AWS_ENDPOINT_URL` to another local loopback port.
 - **PowerShell Execution Policy:** If virtual environment activation fails with `Script Execution Disabled`, run:
   ```powershell
   Set-ExecutionPolicy -Scope Process -ExecutionPolicy RemoteSigned
   ```
-- **Moto Connection Refused:** Ensure Terminal 1 displays `Running on http://127.0.0.1:5000` before starting `app.py`.
+- **Moto Connection Refused:** Confirm Terminal 1 displays `Running on http://127.0.0.1:5000` before starting `app.py`.
 
 ---
 
 ## 24. Running Automated Tests and Quality Verification
 
-ThreatGuard maintains an automated regression suite with **287 tests** (`151` unit tests across 17 modules and `136` integration tests across 12 modules).
+ThreatGuard's test suite spans **32 test modules** (`20` unit modules in `tests/unit/` and `12` integration modules in `tests/integration/`), with **304 passing tests** (`180` unit + `124` integration) in the latest verification run:
 
 ```powershell
-# Run the complete regression test suite (287 tests)
-.venv\Scripts\python.exe -m pytest tests/ -q
+# Run the complete regression test suite
+.\.venv\Scripts\python.exe -m pytest tests/ -q
 
 # Run Cost Intelligence unit & integration suites
-.venv\Scripts\python.exe -m pytest tests/unit/test_cost_intelligence.py tests/integration/test_cost_api.py -q
+.\.venv\Scripts\python.exe -m pytest tests/unit/test_cost_intelligence.py tests/integration/test_cost_api.py -q
 
 # Run security hardening and university evaluator audit checks
-.venv\Scripts\python.exe -m pytest tests/integration/test_security_hardening.py tests/integration/test_university_evaluator_audit.py -q
+.\.venv\Scripts\python.exe -m pytest tests/integration/test_security_hardening.py tests/integration/test_university_evaluator_audit.py -q
 
-# Run repository quality, documentation, and formatting audits
-.venv\Scripts\python.exe scripts/quality/scan_emoji.py
-.venv\Scripts\python.exe scripts/docs/validate_readme.py
-.venv\Scripts\python.exe scripts/quality/validate_math.py
+# Run repository documentation and formatting audits
+.\.venv\Scripts\python.exe scripts/docs/validate_readme.py
+.\.venv\Scripts\python.exe scripts/quality/validate_math.py
 git diff --check
 ```
 
 ### Latest Recorded Verification Run
 
-*(Reflects the latest verified run on branch `main`; re-run after future code changes rather than treating as a permanent guarantee.)*
-
-- **Automated Test Suite:** `287 passed` (`tests/ -q`).
-- **Unicode Emoji Audit:** Passed (`0` emoji characters detected across `115` scanned files).
-- **Secret Scan:** Passed (`0` exposed secrets detected across `96` tracked files).
-- **Formatting Diff Check:** `git diff --check` exited with code `0`.
-- **Live Browser QA:** Passed with `0` console errors and `0` failed HTTP requests across desktop (`1920x1080`, `1440x900`), laptop (`1280x800`, `1024x768`), tablet (`768x1024`), and mobile (`390x844`) viewports, including interactive verification of the collapsible Report History and full-width Report Detail panel.
+- **Automated Test Suite (`pytest -q`):** `304 passed in 43.83s` (`0` failed, `0` skipped; `180` unit in `24.48s` + `124` integration in `28.15s`).
+- **ML Reproducibility (`scripts/train_eval.py --verify-only`):** `features_identical: true`, `log_features_identical: true`, `max_score_diff: 0.0`, `prediction_mismatches: 0/1095`.
+- **Secret Scan (`scripts/security/scan_secrets.py`):** Passed (`0` exposed production secrets across `117` tracked files).
+- **Gitleaks & Formatting:** `scripts/gitleaks_precommit.py` and `git diff --check` exited with code `0`.
 
 ---
 
 ## 25. Security Scanning
 
-To verify that no credentials, API tokens, or private keys are introduced into the repository, ThreatGuard provides both a native Python secret scanner and a Gitleaks pre-commit wrapper:
+To verify that no credentials, API tokens, or private keys are introduced into tracked repository files, ThreatGuard provides both a native Python secret scanner and a Gitleaks pre-commit wrapper:
 
 ```powershell
-.venv\Scripts\python.exe scripts/security/scan_secrets.py
-.venv\Scripts\python.exe scripts/gitleaks_precommit.py
+.\.venv\Scripts\python.exe scripts/security/scan_secrets.py
+.\.venv\Scripts\python.exe scripts/gitleaks_precommit.py
 ```
 
 ---
 
 ## 26. REST API Documentation
 
-### Core State and Telemetry
+All routes marked **Required** enforce `@require_auth` (HTTP `401` if unauthenticated). Browser sessions authenticated via `cg_session` must also pass `X-CSRF-Token` on `POST` mutations (HTTP `403` if missing/invalid), whereas `X-API-Key` / `Authorization: Bearer` clients are CSRF-exempt.
 
-| Method | Endpoint | Description | Authentication |
+### Core State, Auth, Replay, and Telemetry (`app.py`, `dashboard_api.py`, `telemetry.py`, `replay.py`)
+
+| Method | Endpoint | Description | Auth (`@require_auth`) |
 | :--- | :--- | :--- | :---: |
-| `GET` | `/` | Web dashboard single-page interface | None |
-| `GET` | `/api/auth/session` | Inspect session authentication state (no secrets returned) | None |
-| `POST`| `/api/auth/login` | Authenticate operator, issue HttpOnly session and CSRF token | None (Valid Credential) |
-| `POST`| `/api/auth/logout` | Invalidate operator session and clear session cookie | None |
-| `GET` | `/api/state` | Global posture score, resources, findings, events | None |
-| `GET` | `/api/rules` | Benchmark compliance security rules catalog | None |
-| `GET` | `/api/ml` | Model card metadata, evaluation benchmark results | None |
-| `GET` | `/api/events` | Ingested CloudTrail event stream | None |
-| `GET` | `/api/audit` | Cryptographic hash-chained audit ledger | None |
-| `POST`| `/api/attack/<res>` | Trigger simulated misconfiguration attack | **Required** |
+| `GET` | `/` | Serve single-page dashboard (`static/index.html`) | Public |
+| `GET` | `/favicon.ico` | Serve brand favicon | Public |
+| `GET` | `/api/auth/session` | Inspect session status and active `csrf_token` (no API keys returned) | Public |
+| `POST` | `/api/auth/login` | Validate credential, issue `cg_session` cookie and `csrf_token` | Credential in JSON |
+| `POST` | `/api/auth/logout` | Invalidate `SessionStore` session and expire `cg_session` cookie | Public |
+| `GET` | `/api/state` | Posture score, core rule checks, findings, recent events, evidence | Public |
+| `GET` | `/api/rules` | Core security rules (`R`) and live pass/fail status | Public |
+| `GET` | `/api/metrics` | Posture history, anomaly timeline, threshold, minute buckets, remediation KPIs | Public |
+| `GET` | `/api/events` | Searchable/filterable telemetry events (`?q=`, `?kind=`) | Public |
+| `GET` | `/api/finding/<k>` | Detailed finding view, MITRE mapping, composite risk, and blast radius | Public |
+| `GET` | `/api/ml` | Model card metadata, benchmark metrics (`ml_results.json`), `flaws` review rows | Public |
+| `GET` | `/api/datasets` | Dataset provenance Markdown files from `datasets/metadata/` | Public |
+| `GET` | `/api/audit` | Full SHA-256 hash-chain verification (`chain_ok`) and filtered audit rows | Public |
+| `GET` | `/api/replay/datasets` | List available CloudTrail replay datasets and local sizes | Public |
+| `POST` | `/api/replay/<dataset_id>` | Replay up to 200 CloudTrail records through `EventStreamPipeline` | **Required** |
+| `POST` | `/api/attack/<k>` | Trigger simulated misconfiguration (`s3`, `ct`, `sg`, `key`; `403` if `LIVE`) | **Required** |
+| `POST` | `/api/decide/<k>/<d>` | Approve (`ok`) or reject (`no`) a pending core finding | **Required** |
+| `POST` | `/api/rollback/<k>` | Roll back fixed core finding `k` if SHA-256 `after_ver` matches (`409` on drift) | **Required** |
 
-### SOC Alerts and Incidents
+### SOC Alerts and Incidents (`backend/soc/api.py`)
 
-| Method | Endpoint | Description | Authentication |
+| Method | Endpoint | Description | Auth (`@require_auth`) |
 | :--- | :--- | :--- | :---: |
-| `GET` | `/api/alerts` | List all SOC alerts with status and severity filters | None |
-| `GET` | `/api/alerts/<id>` | Detailed alert view including ML explanations | None |
-| `POST`| `/api/alerts/<id>/action` | Update alert status (`acknowledge`, `investigate`, etc.) | **Required** |
-| `POST`| `/api/alerts/<id>/escalate` | Promote alert to formal incident with evidence snapshot | **Required** |
-| `GET` | `/api/incidents` | List active or all security incidents | None |
-| `GET` | `/api/incidents/<id>` | Detailed incident view with preserved alert evidence | None |
-| `POST`| `/api/incidents` | Create a new incident record manually | **Required** |
-| `POST`| `/api/incidents/<id>/action` | Advance incident lifecycle stage or append notes | **Required** |
+| `GET` | `/api/alerts` | List/filter SOC alerts (`severity`, `status`, `resource`, `source`, `q`, `sort`) | Public |
+| `GET` | `/api/alerts/stats` | Aggregate alert counts by severity and status | Public |
+| `GET` | `/api/alerts/<alert_id>` | Detailed alert record including ML score and explanation | Public |
+| `POST` | `/api/alerts/<alert_id>/action` | Transition alert (`acknowledge`, `investigate`, `resolve`, `reopen`, `suppress`) | **Required** |
+| `POST` | `/api/alerts/<alert_id>/escalate` | Escalate alert into formal incident with evidence snapshot | **Required** |
+| `GET` | `/api/incidents` | List incidents (`severity`, `status`, `view=active\|all`) | Public |
+| `GET` | `/api/incidents/<incident_id>` | Detailed incident with linked alert and remediation summaries | Public |
+| `POST` | `/api/incidents` | Create a new incident record manually | **Required** |
+| `POST` | `/api/incidents/<incident_id>/action` | Update incident status, investigation notes, containment, or closure | **Required** |
 
-### IAM Graph and Blast Radius
+### IAM Graph and Blast Radius (`backend/graph/api.py`)
 
-| Method | Endpoint | Description | Authentication |
+| Method | Endpoint | Description | Auth (`@require_auth`) |
 | :--- | :--- | :--- | :---: |
-| `GET` | `/api/graph` | Full IAM capability graph topology (nodes and edges) | None |
-| `GET` | `/api/graph/all-paths` | Discovered privilege escalation paths | None |
-| `GET` | `/api/graph/paths/<principal>` | Specific escalation paths for a given identity | None |
-| `GET` | `/api/graph/blast-radius/<target>` | Downstream reachability and asset exposure calculation | None |
+| `GET` | `/api/graph` | IAM capability graph (`?refresh=1`, `?highlight=...`) formatted for ECharts | Public |
+| `GET` | `/api/graph/paths/<path:principal_id>` | Multi-hop escalation paths from principal (`?target=`, `?admin_only=`, `?cutoff=`) | Public |
+| `GET` | `/api/graph/all-paths` | Escalation paths across all `IAMUser` and `IAMRole` nodes (`?cutoff=4`) | Public |
+| `GET` | `/api/graph/blast-radius/<path:target_id>` | Heuristic transitive blast-radius report for a node | Public |
+| `GET` | `/api/graph/stats` | Graph counts (nodes, edges, users, roles, admin roles, S3, EC2) | Public |
 
-### Remediation and Simulation Lab
+### Remediation and Simulation Lab (`backend/soc/api.py`, `backend/scenarios/api.py`)
 
-| Method | Endpoint | Description | Authentication |
+| Method | Endpoint | Description | Auth (`@require_auth`) |
 | :--- | :--- | :--- | :---: |
-| `GET` | `/api/scenarios` | Catalog of attack scenarios | None |
-| `POST`| `/api/scenarios/<id>/launch` | Launch scenario in an isolated sandbox | **Required** |
-| `POST`| `/api/scenarios/validate-policy`| Syntactically and semantically validate IAM policy JSON | **Required** |
-| `GET` | `/api/remediations` | List remediation tasks with status filters | None |
-| `POST`| `/api/remediations/<id>/approve`| Grant human approval for a remediation fix | **Required** |
-| `POST`| `/api/remediations/<id>/apply` | Execute fix and trigger independent cloud verifier | **Required** |
-| `POST`| `/api/remediations/<id>/rollback`| Restore pre-remediation configuration | **Required** |
+| `GET` | `/api/scenarios` | Catalog of 12 attack scenarios (`?category=`, `?difficulty=`) | Public |
+| `GET` | `/api/scenarios/<scenario_id>` | Full Pydantic definition of one scenario | Public |
+| `POST` | `/api/scenarios/<scenario_id>/launch` | Launch isolated scenario graph run and stage linked `SOCStore` task | **Required** |
+| `GET` | `/api/scenarios/runs/<run_id>` | Retrieve run state, findings, paths, blast radius, and ECharts graph | Public |
+| `POST` | `/api/scenarios/runs/<run_id>/analyze` | Re-run pathfinding and `PolicyEvaluator` with optional context | **Required** |
+| `POST` | `/api/scenarios/runs/<run_id>/remediate` | Apply simulated remediation action on isolated graph and verify | **Required** |
+| `POST` | `/api/scenarios/runs/<run_id>/verify` | Inspect post-remediation verification metrics for a run | **Required** |
+| `POST` | `/api/scenarios/runs/<run_id>/reset` | Reset isolated scenario run back to initial state | **Required** |
+| `POST` | `/api/scenarios/custom` | Validate and analyze user-supplied custom scenario topology | **Required** |
+| `POST` | `/api/scenarios/validate-policy` | Validate IAM policy statements and flag wildcard/admin risks | **Required** |
+| `GET` | `/api/remediations` | List remediation tasks (`?status=`, `?severity=`) and summary stats | Public |
+| `GET` | `/api/remediations/stats` | Aggregate remediation lifecycle metrics | Public |
+| `GET` | `/api/remediations/<rem_id>` | Detailed remediation task including before/after diffs | Public |
+| `POST` | `/api/remediations/<rem_id>/approve` | Grant human approval (`Approved`) for a remediation task | **Required** |
+| `POST` | `/api/remediations/<rem_id>/apply` | Execute fix (`409` if unapproved for `FIN-*` tasks) and verify | **Required** |
+| `POST` | `/api/remediations/<rem_id>/verify` | Re-run independent verification on a remediation task | **Required** |
+| `POST` | `/api/remediations/<rem_id>/rollback` | Execute inverse core rule rollback (for `R` rules) and log to ledger | **Required** |
 
-### Cost Intelligence & FinOps Demo
+### Cost Intelligence & FinOps Demo (`backend/cost/api.py`)
 
-| Method | Endpoint | Description | Authentication |
+| Method | Endpoint | Description | Auth (`@require_auth`) |
 | :--- | :--- | :--- | :---: |
-| `GET` | `/api/cost/overview` | Resource-level estimates, service breakdown, savings, and findings | None |
-| `GET` | `/api/cost/pricing` | Active configurable regional pricing dataset metadata and rates | None |
-| `GET` | `/api/cost/reports` | List persisted historical Cost Optimization Report summaries | None |
-| `GET` | `/api/cost/reports/<id>` | Fetch full 11-section Cost Optimization Report snapshot | None |
-| `POST` | `/api/cost/reports/generate` | Generate and persist a new 11-section report snapshot | **Required** |
-| `POST` | `/api/cost/findings/<id>/remediate` | Stage an approved HITL RemediationTask for a FinOps finding | **Required** |
-| `GET` | `/api/cost/demo-scenario` | Inspect loaded `ThreatGuardScenario=finops-demo` Moto resources | None |
-| `POST` | `/api/cost/demo-scenario/load` | Idempotently provision optional FinOps Demo resources in Moto | **Required** |
-| `POST` | `/api/cost/demo-scenario/reset` | Selectively remove FinOps Demo resources while preserving baseline | **Required** |
+| `GET` | `/api/cost/overview` | Resource estimates, service breakdown, savings, and `FIN-*` findings | Public |
+| `GET` | `/api/cost/pricing` | Active configurable regional pricing catalog metadata and rates | Public |
+| `GET` | `/api/cost/reports` | List persisted SQLite Cost Optimization Report summaries (`limit<=200`) | Public |
+| `GET` | `/api/cost/reports/<report_id>` | Fetch full 11-section Cost Optimization Report JSON snapshot | Public |
+| `POST` | `/api/cost/reports/generate` | Generate and persist a new 11-section report snapshot in SQLite | **Required** |
+| `POST` | `/api/cost/findings/<finding_id>/remediate` | Stage a **`Pending`** HITL `RemediationTask` in `SOCStore` for a `FIN-*` finding | **Required** |
+| `GET` | `/api/cost/demo-scenario` | Inspect loaded `ThreatGuardScenario=finops-demo` Moto resources | Public |
+| `POST` | `/api/cost/demo-scenario/load` | Idempotently provision optional FinOps Demo resources in Moto (`403` in Live) | **Required** |
+| `POST` | `/api/cost/demo-scenario/reset` | Selectively remove FinOps Demo resources while preserving baseline (`403` in Live) | **Required** |
 
-### Architecture and Guided Viva Documentation
+### Architecture and Guided Viva Documentation (`backend/soc/api.py`)
 
-| Method | Endpoint | Description | Authentication |
+| Method | Endpoint | Description | Auth (`@require_auth`) |
 | :--- | :--- | :--- | :---: |
-| `GET` | `/api/architecture` | 10-stage pipeline, technology stack, and 14 engineering highlights | None |
-| `GET` | `/api/demo` | 17-step presentation script and 21-step guided viva sequence | None |
+| `GET` | `/api/architecture` | Pipeline stages, tech stack, and engineering highlights JSON | Public |
+| `GET` | `/api/demo` | 17-step presentation script and 21-step guided viva sequence | Public |
 
 ---
 
 ## 27. Security and Simulator Limitations
 
-- **Moto Is a Local Simulator, Not Live AWS:** ThreatGuard runs against the local Moto AWS emulator (`http://127.0.0.1:5000`). Automated mutating setup against live AWS is blocked by default unless explicitly opted in via `CG_ALLOW_LIVE_SETUP=1`.
-- **Pricing & Usage Estimate Assumptions:** Cost figures depend on the configured regional rates in `backend/cost/pricing_dataset.json` and configured monthly operating hours (default `730` hours/month). **Reported USD figures are engineering estimates, not actual AWS billing invoices, Cost & Usage Reports (CUR), or AWS Cost Explorer charges.**
-- **Simulator Telemetry & Billing API Gaps:** Moto does not provide every AWS utilization metric (such as historical CloudWatch CPU/RAM time-series) or billing API. Findings whose validation depends on external utilization metrics are explicitly classified as `inferred` rather than guaranteed savings.
-- **Model Training Scope:** The baseline anomaly detection model (`models/baseline_v1.joblib`) was pre-trained on synthetic CloudTrail sequences combined with unlabelled `flaws.cloud` benchmark traces. Transferability to enterprise multi-tenant environments requires domain-specific threshold calibration.
-- **Relational Storage:** The cryptographic audit ledger and immutable cost report snapshots provide tamper-evident storage within SQLite (WAL mode) rather than a distributed consensus blockchain.
+- **Moto Is a Local Simulator, Not Live AWS:** ThreatGuard targets the local Moto AWS emulator (`http://127.0.0.1:5000`) by default. Automated `safe_setup()` provisioning in `CG_LIVE_AWS=1` mode is blocked unless `CG_ALLOW_LIVE_SETUP=1`, and FinOps demo/remediation mutations are always blocked when `CG_LIVE_AWS=1`.
+- **Pricing & Usage Estimate Assumptions:** FinOps dollar amounts come from `backend/cost/pricing_dataset.json` and configured monthly operating hours (default `730` hours/month). **Reported USD figures are engineering estimates, not actual AWS billing invoices, Cost & Usage Reports (CUR), or AWS Cost Explorer charges.**
+- **Simulator Telemetry & Billing API Gaps:** Moto does not emit CloudWatch CPU/memory/network time series, does not implement `cloudtrail:LookupEvents`, and does not price EBS snapshots, extra IOPS, S3 request/retrieval fees, or S3 `STANDARD_IA` minimum duration/size floors. Findings relying on external runtime utilization are explicitly labeled `inferred`.
+- **Model Training Scope:** The serialized model bundle (`models/baseline_v1.joblib`) was trained exclusively on synthetic benign 5-minute CloudTrail windows (Days 0–9 of `gen_benign`) and calibrated on synthetic benign validation windows (Days 10–13). Public `flaws.cloud` and Splunk CloudTrail logs were used for evaluation and replay, not model fitting. Transferring the detector to production multi-tenant AWS accounts requires retraining and threshold recalibration on organization-specific telemetry.
+- **In-Memory SOC & Session State vs. Relational SQLite Ledger:** While `audit` and `cost_reports` persist in SQLite (`cg_audit.db`), `SOCStore` alerts/incidents/remediations, `SessionStore` sessions, and `ScenarioSessionManager` runs reside in memory and reset on server restart. SQLite hash-chaining detects partial row tampering but does not prevent full-file replacement by an adversary with host filesystem access.
 
 ---
 
 ## 28. Future Improvements
 
-- **Multi-Cloud Posture Coverage:** Extend graph modeling and policy evaluation to Microsoft Azure Resource Manager and Google Cloud Platform Cloud IAM.
-- **Streaming Ingestion:** Implement distributed Apache Kafka or AWS Kinesis event streaming ingestion for high-throughput enterprise environments.
-- **Enterprise Identity Integration:** Support external identity provider integration with Okta, Azure Entra ID, and Google Workspace.
+- **Persistent SOC & Session Backends:** Persist `SOCStore` alerts, incidents, remediation tasks, and operator sessions in SQLite or an external database rather than process memory.
+- **Multi-Cloud Posture & Cost Coverage:** Extend graph modeling, policy evaluation, and FinOps catalogs to Microsoft Azure Resource Manager and Google Cloud Platform IAM/Billing.
+- **Streaming Ingestion & Live Telemetry:** Integrate AWS Kinesis / Kafka event ingestion and real CloudWatch utilization metrics for production rightsizing validation.
 
 ---
 
 ## 29. License and Project Attribution
 
-Developed as an academic capstone project for the **Bachelor of Technology in Computer Science & Engineering (Artificial Intelligence & Machine Learning)** degree program (Academic Year 2026-2027).
+Developed as an academic capstone project for the **Bachelor of Technology in Computer Science & Engineering (Artificial Intelligence & Machine Learning)** degree program (Academic Year 2026–2027), evolved from the initial **CloudGuardian** prototype into **ThreatGuard** (`commit 13e9bb8`, November 24, 2026).
 
-**License:** Released under the [MIT License](https://opensource.org/licenses/MIT) for educational, research, and non-commercial security evaluation purposes.
+**License Status:** No standalone `LICENSE` file is currently present in the repository root (`C:\cloudguardian`). For public open-source distribution, add an explicit `LICENSE` file (note that the standard MIT License permits both commercial and non-commercial use, modification, and distribution without a non-commercial restriction).

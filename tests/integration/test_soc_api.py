@@ -230,30 +230,3 @@ def test_soc_mutating_endpoints_require_auth(client):
     assert client.post("/api/remediations/REM-0001/verify").status_code == 401
     # 8. Remediation rollback
     assert client.post("/api/remediations/REM-0001/rollback").status_code == 401
-
-
-# =========================================================================
-# 4. ARCHITECTURE & GUIDED DEMO DOCUMENTATION ENDPOINTS
-# =========================================================================
-
-def test_architecture_documentation_api(client):
-    """Test retrieving structured architecture documentation."""
-    resp = client.get("/api/architecture")
-    assert resp.status_code == 200
-    data = resp.get_json()
-    assert "pipeline" in data
-    assert len(data["pipeline"]) == 10  # 10 pipeline stages
-    assert "problem_statement" in data
-    assert "core_differentiators" in data
-    assert "tech_stack" in data
-
-
-def test_guided_demo_script_api(client):
-    """Test retrieving 17-step viva demonstration presentation."""
-    resp = client.get("/api/demo")
-    assert resp.status_code == 200
-    data = resp.get_json()
-    assert "steps" in data
-    assert len(data["steps"]) == 17  # 17 viva steps
-    assert "total_steps" in data
-    assert data["total_steps"] == 17

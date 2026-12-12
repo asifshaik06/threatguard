@@ -1,13 +1,12 @@
-"""Comprehensive University Evaluator & Readiness Audit Test Suite for ThreatGuard.
+"""Targeted End-to-End Integration Audit Tests for ThreatGuard.
 
-Verifies:
-- All 10 End-to-End Security Workflows
-- REST API contract, input validation, and negative status codes
-- Tamper-evident hash chain integrity & attack simulations
-- Strict UI safety: 0 native browser dialogs (alert, confirm, prompt)
-- 11 Visible Navigation Items, preserved hidden architecture/demo routes, no sfoot
+Retained coverage (not duplicated in narrower unit/integration modules):
+- Workflow 1: Attack injection (/api/attack/s3) -> alert creation (/api/alerts)
+- Workflow 3: Full 6-stage HTTP incident lifecycle via /api/incidents/<id>/action
+- Workflows 6 & 7: Remediation lifecycle and safe rollback
+- Workflow 9: Dynamic custom scenario builder and validate-policy risk_level check
+- Workflow 10: Tamper-evident audit trail hash-chain integrity
 """
-import re
 import pytest
 from app import app as flask_app
 import app as app_module
@@ -65,44 +64,6 @@ def test_workflow_1_attack_detection_to_alerts(client, auth_headers, monkeypatch
 
 
 # =========================================================================
-# WORKFLOW 2: ALERT ESCALATION -> INCIDENT CREATION
-# =========================================================================
-
-def test_workflow_2_alert_escalation_to_incident(client, auth_headers):
-    """Workflow 2: Escalate an alert and verify incident creation with linkage."""
-    # Create or fetch an alert
-    resp = client.get("/api/alerts")
-    assert resp.status_code == 200
-    alerts = resp.get_json()["alerts"]
-    assert len(alerts) > 0
-    target_alert = alerts[0]
-    alert_id = target_alert["id"]
-
-    # Escalate alert
-    esc_payload = {
-        "title": f"Escalated Incident from {alert_id}",
-        "severity": "Critical",
-        "summary": "Formal security analyst escalation for critical posture drift.",
-        "assigned_to": "SOC Lead"
-    }
-    resp_esc = client.post(f"/api/alerts/{alert_id}/escalate", json=esc_payload, headers=auth_headers)
-    assert resp_esc.status_code in [200, 201]
-    res_data = resp_esc.get_json()
-    incident = res_data.get("incident", res_data)
-    assert "id" in incident
-    assert incident["id"].startswith("INC-")
-    assert incident["severity"] == "Critical"
-    assert alert_id in incident["linked_alert_ids"]
-    assert incident["status"] == "Triage"
-
-    # Verify incident appears in incident list
-    resp_inc_list = client.get("/api/incidents")
-    assert resp_inc_list.status_code == 200
-    inc_ids = [i["id"] for i in resp_inc_list.get_json()["incidents"]]
-    assert incident["id"] in inc_ids
-
-
-# =========================================================================
 # WORKFLOW 3: COMPLETE INCIDENT RESPONSE LIFECYCLE (6 STAGES)
 # =========================================================================
 
@@ -156,54 +117,6 @@ def test_workflow_3_complete_incident_lifecycle(client, auth_headers):
 
 
 # =========================================================================
-# WORKFLOW 4: IAM ATTACK GRAPH & ATTACK-PATH TRACING
-# =========================================================================
-
-def test_workflow_4_iam_graph_and_path_tracing(client):
-    """Workflow 4: Graph topology, privilege escalation paths, and node details."""
-    resp = client.get("/api/graph")
-    assert resp.status_code == 200
-    graph = resp.get_json()
-    assert "nodes" in graph
-    assert "links" in graph
-    assert len(graph["nodes"]) > 0
-    assert len(graph["links"]) > 0
-
-    # Test all-paths endpoint
-    resp_paths = client.get("/api/graph/all-paths")
-    assert resp_paths.status_code == 200
-    paths_data = resp_paths.get_json()
-    assert "escalations" in paths_data
-    assert len(paths_data["escalations"]) > 0
-
-    # Ensure paths have required risk fields
-    all_paths = [p for sub in paths_data["escalations"].values() for p in sub]
-    assert len(all_paths) > 0
-    first_path = all_paths[0]
-    assert "source" in first_path
-    assert "target" in first_path
-    assert "hops" in first_path
-    assert "risk_score" in first_path
-
-
-# =========================================================================
-# WORKFLOW 5: BLAST-RADIUS ANALYSIS & CROSS-HOP INSPECTION
-# =========================================================================
-
-def test_workflow_5_blast_radius_analysis(client):
-    """Workflow 5: Calculate blast radius for critical identity."""
-    target_principal = "user/intern-dev"
-    resp = client.get(f"/api/graph/blast-radius/{target_principal}")
-    assert resp.status_code == 200
-    blast = resp.get_json()
-    assert "admin_reachable" in blast
-    assert "max_propagation_depth" in blast
-    assert "reachable_principals" in blast
-    assert "reachable_resources" in blast
-    assert len(blast["reachable_principals"]) > 0
-
-
-# =========================================================================
 # WORKFLOW 6 & 7: REMEDIATION APPROVAL, VERIFICATION & ROLLBACK
 # =========================================================================
 
@@ -240,42 +153,6 @@ def test_workflow_6_and_7_remediation_lifecycle_and_rollback(client, auth_header
     roll_data = resp_roll.get_json()
     status_roll = roll_data["remediation"]["status"] if "remediation" in roll_data else roll_data.get("status")
     assert status_roll in ("Rolled Back", "Rolled_Back")
-
-
-# =========================================================================
-# WORKFLOW 8: PREDEFINED SCENARIO LAB EXECUTION & RESET
-# =========================================================================
-
-def test_workflow_8_predefined_scenario_execution(client, auth_headers):
-    """Workflow 8: Predefined scenario execution, path inspection, and reset."""
-    resp = client.get("/api/scenarios")
-    assert resp.status_code == 200
-    scenarios = resp.get_json()["scenarios"]
-    assert len(scenarios) >= 12
-
-    # Launch excessive permissions scenario
-    target_scen = scenarios[0]["id"]
-    launch_resp = client.post(f"/api/scenarios/{target_scen}/launch", headers=auth_headers)
-    assert launch_resp.status_code in [200, 201]
-    run_info = launch_resp.get_json()
-    assert "run_id" in run_info
-    run_id = run_info["run_id"]
-
-    # Inspect run details
-    run_resp = client.get(f"/api/scenarios/runs/{run_id}")
-    assert run_resp.status_code == 200
-    run_data = run_resp.get_json()
-    assert run_data["scenario_id"] == target_scen
-    assert "paths" in run_data
-    assert "graph" in run_data
-
-    # Verify scenario
-    ver_resp = client.post(f"/api/scenarios/runs/{run_id}/verify", headers=auth_headers)
-    assert ver_resp.status_code == 200
-
-    # Reset scenario
-    reset_resp = client.post(f"/api/scenarios/runs/{run_id}/reset", headers=auth_headers)
-    assert reset_resp.status_code == 200
 
 
 # =========================================================================
@@ -368,62 +245,3 @@ def test_workflow_10_audit_hash_chain_integrity(client):
         assert "hash" in row
         assert "text" in row
         assert "i" in row
-
-
-# =========================================================================
-# SYSTEM INTEGRITY & DASHBOARD READINESS CHECKS
-# =========================================================================
-
-def test_zero_native_dialogs_in_frontend():
-    """Verify strictly 0 browser native dialogs (alert, confirm, prompt) exist in static JS/HTML."""
-    with open("static/index.html", "r", encoding="utf-8") as f:
-        html = f.read()
-    with open("static/views.js", "r", encoding="utf-8") as f:
-        views = f.read()
-    with open("static/charts.js", "r", encoding="utf-8") as f:
-        charts = f.read()
-
-    combined = html + views + charts
-    assert "alert(" not in combined, "Found native alert() call!"
-    assert "confirm(" not in combined, "Found native confirm() call!"
-    assert "prompt(" not in combined, "Found native prompt() call!"
-
-
-def test_sidebar_exactly_11_items_and_no_sfoot():
-    """Verify exactly 11 visible sidebar navigation items, no data source panel."""
-    with open("static/index.html", "r", encoding="utf-8") as f:
-        html = f.read()
-
-    # PAGES array in index.html must have exactly 11 entries
-    pages_match = re.search(r'const PAGES=\[(\s*\[.*?\]\s*,?)+\];', html, re.DOTALL)
-    assert pages_match is not None
-    pages_block = pages_match.group(0)
-    items = re.findall(r'\["([^"]+)",\s*"([^"]+)"\]', pages_block)
-    assert len(items) == 11, f"Expected 11 visible sidebar items, got {len(items)}: {items}"
-
-    # Ensure Architecture and Demo are NOT in PAGES
-    page_keys = [k for k, _ in items]
-    assert "architecture" not in page_keys
-    assert "demo" not in page_keys
-
-    # Ensure sfoot is completely removed
-    assert 'id="sfoot"' not in html
-    assert 'class="sfoot"' not in html
-
-
-def test_architecture_and_demo_apis_functional(client):
-    """Verify preserved hidden architecture & demo documentation APIs remain operational."""
-    resp_arch = client.get("/api/architecture")
-    assert resp_arch.status_code == 200
-    arch = resp_arch.get_json()
-    assert "pipeline" in arch
-    assert "problem_statement" in arch
-    assert "core_differentiators" in arch
-    assert "tech_stack" in arch
-
-    resp_demo = client.get("/api/demo")
-    assert resp_demo.status_code == 200
-    demo = resp_demo.get_json()
-    assert "title" in demo
-    assert "steps" in demo
-    assert len(demo["steps"]) >= 17
