@@ -12,7 +12,6 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 import numpy as np
 import pandas as pd
 from scipy.stats import spearmanr
-import shap
 from sklearn.ensemble import IsolationForest
 from sklearn.preprocessing import StandardScaler
 from sklearn.svm import OneClassSVM
@@ -196,6 +195,8 @@ def run_xai_validation(seeds: int = 20, n_boot: int = 1000) -> Dict[str, Any]:
     run top-1 deletion tests with bootstrap CIs, measure ground-truth causal hit rates,
     and evaluate Z-score + unified OR-ensemble explanations.
     """
+    import shap
+
     rng = np.random.default_rng(123)
     out: Dict[str, Any] = {}
 
