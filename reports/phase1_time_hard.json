@@ -1,0 +1,171 @@
+{
+  "zscore": {
+    "controlled": {
+      "precision": 0.912,
+      "recall": 0.795,
+      "f1": 0.849,
+      "pr_auc": 0.85,
+      "benign_fpr": 0.0028,
+      "false_alarms_per_hour": 0.028,
+      "benign_windows": 1066,
+      "attack_windows": 39,
+      "post_attack_benign_windows": 265
+    },
+    "controlled_excluding_post_attack": {
+      "precision": 0.939,
+      "recall": 0.795,
+      "f1": 0.861,
+      "pr_auc": 0.858,
+      "benign_fpr": 0.0025,
+      "false_alarms_per_hour": 0.019,
+      "benign_windows": 801,
+      "attack_windows": 39
+    },
+    "new_real_recall": {
+      "splunk_bedrock.json": {
+        "windows": 1,
+        "recall": 1.0
+      },
+      "splunk_s3_public_bucket.json": {
+        "windows": 4,
+        "recall": 1.0
+      },
+      "splunk_security_scanner.json": {
+        "windows": 2,
+        "recall": 1.0
+      }
+    },
+    "old_real_unlabelled": {
+      "windows": 43847,
+      "alert_rate": 0.1847
+    }
+  },
+  "isolation_forest": {
+    "controlled": {
+      "precision": 0.727,
+      "recall": 0.41,
+      "f1": 0.525,
+      "pr_auc": 0.544,
+      "benign_fpr": 0.0056,
+      "false_alarms_per_hour": 0.057,
+      "benign_windows": 1066,
+      "attack_windows": 39,
+      "post_attack_benign_windows": 265
+    },
+    "controlled_excluding_post_attack": {
+      "precision": 0.842,
+      "recall": 0.41,
+      "f1": 0.552,
+      "pr_auc": 0.573,
+      "benign_fpr": 0.0037,
+      "false_alarms_per_hour": 0.028,
+      "benign_windows": 801,
+      "attack_windows": 39
+    },
+    "new_real_recall": {
+      "splunk_bedrock.json": {
+        "windows": 1,
+        "recall": 1.0
+      },
+      "splunk_s3_public_bucket.json": {
+        "windows": 4,
+        "recall": 1.0
+      },
+      "splunk_security_scanner.json": {
+        "windows": 2,
+        "recall": 1.0
+      }
+    },
+    "old_real_unlabelled": {
+      "windows": 43847,
+      "alert_rate": 0.1846
+    }
+  },
+  "lof": {
+    "controlled": {
+      "precision": 0.64,
+      "recall": 0.821,
+      "f1": 0.719,
+      "pr_auc": 0.864,
+      "benign_fpr": 0.0169,
+      "false_alarms_per_hour": 0.17,
+      "benign_windows": 1066,
+      "attack_windows": 39,
+      "post_attack_benign_windows": 265
+    },
+    "controlled_excluding_post_attack": {
+      "precision": 0.681,
+      "recall": 0.821,
+      "f1": 0.744,
+      "pr_auc": 0.878,
+      "benign_fpr": 0.0187,
+      "false_alarms_per_hour": 0.142,
+      "benign_windows": 801,
+      "attack_windows": 39
+    },
+    "new_real_recall": {
+      "splunk_bedrock.json": {
+        "windows": 1,
+        "recall": 0.0
+      },
+      "splunk_s3_public_bucket.json": {
+        "windows": 4,
+        "recall": 0.0
+      },
+      "splunk_security_scanner.json": {
+        "windows": 2,
+        "recall": 1.0
+      }
+    },
+    "old_real_unlabelled": {
+      "windows": 43847,
+      "alert_rate": 0.7356
+    }
+  },
+  "ocsvm": {
+    "controlled": {
+      "precision": 0.692,
+      "recall": 0.923,
+      "f1": 0.791,
+      "pr_auc": 0.919,
+      "benign_fpr": 0.015,
+      "false_alarms_per_hour": 0.151,
+      "benign_windows": 1066,
+      "attack_windows": 39,
+      "post_attack_benign_windows": 265
+    },
+    "controlled_excluding_post_attack": {
+      "precision": 0.766,
+      "recall": 0.923,
+      "f1": 0.837,
+      "pr_auc": 0.922,
+      "benign_fpr": 0.0137,
+      "false_alarms_per_hour": 0.104,
+      "benign_windows": 801,
+      "attack_windows": 39
+    },
+    "new_real_recall": {
+      "splunk_bedrock.json": {
+        "windows": 1,
+        "recall": 1.0
+      },
+      "splunk_s3_public_bucket.json": {
+        "windows": 4,
+        "recall": 1.0
+      },
+      "splunk_security_scanner.json": {
+        "windows": 2,
+        "recall": 1.0
+      }
+    },
+    "old_real_unlabelled": {
+      "windows": 43847,
+      "alert_rate": 0.3421
+    }
+  },
+  "_meta": {
+    "split_mode": "time",
+    "attack_difficulty": "hard",
+    "history_policy": "fit on train only; frozen read-only for val and test"
+  }
+}

@@ -1,0 +1,211 @@
+{
+  "zscore": {
+    "controlled": {
+      "precision": 0.818,
+      "recall": 1.0,
+      "f1": 0.9,
+      "pr_auc": 1.0,
+      "benign_fpr": 0.0098,
+      "false_alarms_per_hour": 0.014,
+      "benign_windows": 610,
+      "attack_windows": 27,
+      "post_attack_benign_windows": 71
+    },
+    "controlled_excluding_post_attack": {
+      "precision": 0.844,
+      "recall": 1.0,
+      "f1": 0.915,
+      "pr_auc": 1.0,
+      "benign_fpr": 0.0093,
+      "false_alarms_per_hour": 0.011,
+      "benign_windows": 539,
+      "attack_windows": 27
+    },
+    "new_real_recall": {
+      "splunk_bedrock.json": {
+        "windows": 1,
+        "recall": 1.0
+      },
+      "splunk_s3_public_bucket.json": {
+        "windows": 4,
+        "recall": 1.0
+      },
+      "splunk_security_scanner.json": {
+        "windows": 2,
+        "recall": 1.0
+      }
+    },
+    "old_real_unlabelled": {
+      "windows": 43847,
+      "alert_rate": 0.1818
+    }
+  },
+  "isolation_forest": {
+    "controlled": {
+      "precision": 1.0,
+      "recall": 0.852,
+      "f1": 0.92,
+      "pr_auc": 0.965,
+      "benign_fpr": 0.0,
+      "false_alarms_per_hour": 0.0,
+      "benign_windows": 610,
+      "attack_windows": 27,
+      "post_attack_benign_windows": 71
+    },
+    "controlled_excluding_post_attack": {
+      "precision": 1.0,
+      "recall": 0.852,
+      "f1": 0.92,
+      "pr_auc": 0.965,
+      "benign_fpr": 0.0,
+      "false_alarms_per_hour": 0.0,
+      "benign_windows": 539,
+      "attack_windows": 27
+    },
+    "new_real_recall": {
+      "splunk_bedrock.json": {
+        "windows": 1,
+        "recall": 1.0
+      },
+      "splunk_s3_public_bucket.json": {
+        "windows": 4,
+        "recall": 0.0
+      },
+      "splunk_security_scanner.json": {
+        "windows": 2,
+        "recall": 1.0
+      }
+    },
+    "old_real_unlabelled": {
+      "windows": 43847,
+      "alert_rate": 0.0699
+    }
+  },
+  "lof": {
+    "controlled": {
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1": 0.0,
+      "pr_auc": 0.431,
+      "benign_fpr": 0.0049,
+      "false_alarms_per_hour": 0.007,
+      "benign_windows": 610,
+      "attack_windows": 27,
+      "post_attack_benign_windows": 71
+    },
+    "controlled_excluding_post_attack": {
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1": 0.0,
+      "pr_auc": 0.454,
+      "benign_fpr": 0.0037,
+      "false_alarms_per_hour": 0.005,
+      "benign_windows": 539,
+      "attack_windows": 27
+    },
+    "new_real_recall": {
+      "splunk_bedrock.json": {
+        "windows": 1,
+        "recall": 0.0
+      },
+      "splunk_s3_public_bucket.json": {
+        "windows": 4,
+        "recall": 0.0
+      },
+      "splunk_security_scanner.json": {
+        "windows": 2,
+        "recall": 1.0
+      }
+    },
+    "old_real_unlabelled": {
+      "windows": 43847,
+      "alert_rate": 0.6985
+    }
+  },
+  "ocsvm": {
+    "controlled": {
+      "precision": 0.9,
+      "recall": 1.0,
+      "f1": 0.947,
+      "pr_auc": 0.991,
+      "benign_fpr": 0.0049,
+      "false_alarms_per_hour": 0.007,
+      "benign_windows": 610,
+      "attack_windows": 27,
+      "post_attack_benign_windows": 71
+    },
+    "controlled_excluding_post_attack": {
+      "precision": 0.9,
+      "recall": 1.0,
+      "f1": 0.947,
+      "pr_auc": 0.991,
+      "benign_fpr": 0.0056,
+      "false_alarms_per_hour": 0.007,
+      "benign_windows": 539,
+      "attack_windows": 27
+    },
+    "new_real_recall": {
+      "splunk_bedrock.json": {
+        "windows": 1,
+        "recall": 1.0
+      },
+      "splunk_s3_public_bucket.json": {
+        "windows": 4,
+        "recall": 1.0
+      },
+      "splunk_security_scanner.json": {
+        "windows": 2,
+        "recall": 1.0
+      }
+    },
+    "old_real_unlabelled": {
+      "windows": 43847,
+      "alert_rate": 0.297
+    }
+  },
+  "_meta": {
+    "split_mode": "identity",
+    "attack_difficulty": "easy",
+    "history_policy": "disjoint users per split; causal benign-only warmup per split",
+    "train_users": [
+      "user-000",
+      "user-002",
+      "user-003",
+      "user-004",
+      "user-006",
+      "user-008",
+      "user-010",
+      "user-011",
+      "user-016",
+      "user-019",
+      "user-020",
+      "user-021",
+      "user-022",
+      "user-023",
+      "user-024"
+    ],
+    "val_users": [
+      "user-005",
+      "user-007",
+      "user-012",
+      "user-013",
+      "user-018"
+    ],
+    "test_users": [
+      "user-001",
+      "user-009",
+      "user-014",
+      "user-015",
+      "user-017"
+    ],
+    "attacked_test_users": [
+      "user-001",
+      "user-009",
+      "user-014",
+      "user-015"
+    ],
+    "benign_only_test_users": [
+      "user-017"
+    ]
+  }
+}
