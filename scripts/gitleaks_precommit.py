@@ -44,7 +44,7 @@ SECRET_PATTERNS = [
 SAFE_ALLOWLIST = [
     re.compile(r"AKIA\*{16}"),  # Masked keys
     re.compile(r"<telegram-token>"),
-    re.compile(r"AKIAIOSFODNN7EXAMPLE"),  # AWS documentation example key
+    re.compile(r"\b(?:AKIA|ASIA)[A-Z0-9]{9}EXAMPLE\b"),  # AWS documentation placeholder keys ending in EXAMPLE
     re.compile(r"test-secret-key-123"),  # Test harness mock key
 ]
 

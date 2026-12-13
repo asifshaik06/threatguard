@@ -23,7 +23,7 @@ SECRET_PATTERNS = [
 SAFE_ALLOWLIST = [
     re.compile(r"AKIA\*{16}"),
     re.compile(r"<telegram-token>"),
-    re.compile(r"AKIAIOSFODNN7EXAMPLE"),
+    re.compile(r"\b(?:AKIA|ASIA)[A-Z0-9]{9}EXAMPLE\b"),
     re.compile(r"test-secret-key-123"),
 ]
 

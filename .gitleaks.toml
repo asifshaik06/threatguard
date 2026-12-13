@@ -1,0 +1,10 @@
+title = "ThreatGuard Gitleaks Configuration"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Ignore AWS documentation placeholder key IDs ending in EXAMPLE"
+regexes = [
+  '''\b(?:AKIA|ASIA)[A-Z0-9]{9}EXAMPLE\b''',
+]
