@@ -12,7 +12,18 @@ terraform/.terraform/
 *.db-wal
 *.sqlite-shm
 *.sqlite-wal
-.mcp.json
 .cg_key
 scratch/
+
+# AI assistant & editor tooling (keep local only)
+AGENTS.md
+CLAUDE.md
+GEMINI.md
 .agents/
+.claude/
+.gemini/
+.cursor/
+.cursorrules
+.windsurf*
+.mcp.json
+.github/copilot-instructions.md
