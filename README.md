@@ -235,10 +235,12 @@ cloudguardian/                  # Local repository root (ThreatGuard application
 |       |-- api.py
 |       |-- models.py
 |       |-- store.py
+|-- data/
+|   `-- fixtures/splunk/        # Apache-2.0 redacted Splunk CloudTrail replay fixtures & ATTRIBUTION.md
 |-- datasets/                   # Evaluation CloudTrail datasets and provenance metadata
 |   |-- metadata/               # Dataset documentation (flaws.cloud & Splunk)
 |   |-- processed/              # Top reviewed alert sample CSV
-|   |-- raw/                    # Compressed flaws.cloud logs and Splunk attack JSONs
+|   |-- raw/                    # Local gitignored flaws.cloud logs & raw Splunk JSONs
 |-- docs/                       # Evaluation reports, ML metrics, and PR/evasion figures
 |   |-- evaluation/             # ML rigor audit and Phases 1-5 evaluation reports
 |   |   `-- raw/                # Raw phase evaluation JSON and multi-seed summaries
@@ -1369,4 +1371,6 @@ To avoid overclaiming metrics from an early leaky evaluation, the ML pipeline wa
 
 Developed as an academic capstone project for the **Bachelor of Technology in Computer Science & Engineering (Artificial Intelligence & Machine Learning)** degree program (Academic Year 2026–2027), evolved from the initial **CloudGuardian** prototype into **ThreatGuard** (`commit 13e9bb8`, November 24, 2026).
 
-**License Status:** No standalone `LICENSE` file is currently present in the repository root (`C:\cloudguardian`). For public open-source distribution, add an explicit `LICENSE` file (note that the standard MIT License permits both commercial and non-commercial use, modification, and distribution without a non-commercial restriction).
+**License Status & Third-Party Fixture Attribution:** No standalone `LICENSE` file is currently present in the repository root (`C:\cloudguardian`). For public open-source distribution, add an explicit `LICENSE` file (note that the standard MIT License permits both commercial and non-commercial use, modification, and distribution without a non-commercial restriction).
+
+The shipped CloudTrail replay fixtures under `data/fixtures/splunk/` (`splunk_s3_public_bucket.json` and `splunk_bedrock.json`) are redistributed from **Splunk Inc.**'s [`splunk/attack_data`](https://github.com/splunk/attack_data) repository under the **Apache License 2.0** (full license text in [`data/fixtures/splunk/LICENSE`](data/fixtures/splunk/LICENSE) and SHA-256 / redaction details in [`data/fixtures/splunk/ATTRIBUTION.md`](data/fixtures/splunk/ATTRIBUTION.md)). Only non-secret `AKIA`/`ASIA` access key IDs (`*EXAMPLE` placeholders) and `pbareiss@splunk.local` (`analyst@example.com`) were redacted. Provenance for `splunk_bedrock.json` could only be partially verified (the local file's SHA-256 `9e9d2a8e...60b40e3` matched the leading 16 hex characters of the earlier `datasets/metadata/splunk_bedrock.md` record `9e9d2a8e...8a2eb` and could not be matched against upstream offline; `datasets/metadata/splunk_bedrock.md` was updated to reflect the actual local hash).

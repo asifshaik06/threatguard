@@ -40,28 +40,43 @@ from backend.state import StateStore
 logger = logging.getLogger("threatguard.replay")
 
 # Registry of curated local CloudTrail datasets available for on-demand replay.
-AVAILABLE_DATASETS: Dict[str, Dict[str, str]] = {
+# Shipped Apache-2.0 redacted fixtures under `data/fixtures/splunk/` are preferred,
+# falling back to local gitignored copies under `datasets/raw/` when present.
+AVAILABLE_DATASETS: Dict[str, Dict[str, Any]] = {
     "splunk_s3_public_bucket": {
-        "path": "datasets/raw/new/splunk_s3_public_bucket.json",
+        "path": "data/fixtures/splunk/splunk_s3_public_bucket.json",
+        "fallback_paths": ["datasets/raw/new/splunk_s3_public_bucket.json"],
         "title": "Splunk S3 Public Bucket Attack",
         "description": "T1530 S3 public policy tampering & enumeration",
     },
     "splunk_bedrock": {
-        "path": "datasets/raw/new/splunk_bedrock.json",
+        "path": "data/fixtures/splunk/splunk_bedrock.json",
+        "fallback_paths": ["datasets/raw/new/splunk_bedrock.json"],
         "title": "Splunk Bedrock Attack Simulation",
         "description": "Unauthorized LLM foundation model access",
     },
     "splunk_security_scanner": {
         "path": "datasets/raw/new/splunk_security_scanner.json",
+        "fallback_paths": [],
         "title": "Splunk High-Velocity Scanner",
         "description": "Rapid automated reconnaissance bursts",
     },
     "flaws_chunk00": {
         "path": "datasets/raw/flaws/flaws_cloudtrail_logs/flaws_cloudtrail00.json.gz",
+        "fallback_paths": [],
         "title": "flaws.cloud Chunk 00",
         "description": "Real unlabelled production CloudTrail chunk",
     },
 }
+
+
+def resolve_dataset_path(info: Dict[str, Any]) -> str:
+    """Return the first existing dataset path (fixture first, then raw fallback)."""
+    candidates = [info["path"], *info.get("fallback_paths", [])]
+    for candidate in candidates:
+        if candidate and os.path.exists(candidate):
+            return candidate
+    return info["path"]
 
 
 def _extract_principal(r: Dict[str, Any]) -> str:
@@ -180,19 +195,20 @@ def register_replay_api(app: Flask, pipeline: EventStreamPipeline) -> None:
 
     @app.get("/api/replay/datasets")
     def list_datasets() -> Any:
-        """List curated CloudTrail replay datasets along with local availability and file size."""
+        """List curated CloudTrail replay datasets that exist on disk."""
         out = []
         for d_id, info in AVAILABLE_DATASETS.items():
-            p = info["path"]
-            exists = os.path.exists(p)
-            size = os.path.getsize(p) if exists else 0
+            p = resolve_dataset_path(info)
+            if not os.path.exists(p):
+                continue
+            size = os.path.getsize(p)
             out.append(
                 dict(
                     id=d_id,
                     title=info["title"],
                     description=info["description"],
                     path=p,
-                    exists=exists,
+                    exists=True,
                     size_kb=round(size / 1024, 1),
                 )
             )
@@ -215,5 +231,5 @@ def register_replay_api(app: Flask, pipeline: EventStreamPipeline) -> None:
             )
 
         info = AVAILABLE_DATASETS[dataset_id]
-        res = replay_file(info["path"], pipeline, limit=200)
+        res = replay_file(resolve_dataset_path(info), pipeline, limit=200)
         return jsonify(res)
