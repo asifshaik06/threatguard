@@ -1,0 +1,52 @@
+# Exclude VCS, virtualenvs, caches, local secrets, databases, tests, and non-runtime docs/raw archives
+# Do NOT ignore docs/ or datasets/ as a whole: runtime reads docs/ml_results.json,
+# docs/multi_seed_results.md, datasets/metadata/, datasets/processed/, and data/fixtures/.
+
+.git
+.gitignore
+.gitattributes
+.gitleaks.toml
+.pre-commit-config.yaml
+.venv
+__pycache__
+**/__pycache__
+*.py[cod]
+.pytest_cache
+.cache
+
+# Local secrets and databases
+.env
+.env.*
+!.env.example
+.cg_key
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+
+# Local AI/editor tooling
+AGENTS.md
+CLAUDE.md
+GEMINI.md
+.agents
+.claude
+.gemini
+.cursor
+.cursorrules
+.windsurf*
+.mcp.json
+.github
+
+# Large raw archives, research reports, figures, and tests not needed at runtime
+datasets/raw
+docs/evaluation
+docs/private
+docs/*.png
+docs/multi_seed_results.json
+docs/results_table.md
+reports
+tests
+scripts/experiments
+scratch
