@@ -100,11 +100,12 @@ jobs:
                       v.get("PkgName", ""),
                       v.get("InstalledVersion", ""),
                       v.get("FixedVersion", ""),
+                      v.get("PkgPath", ""),
                       target,
                   ))
           print(f"::notice title=Trivy Summary::Total findings={len(findings)}")
-          for sev, vid, pkg, ver, fix, tgt in findings[:15]:
-              print(f"::warning title=Trivy {sev}::id={vid} pkg={pkg} installed={ver} fixed={fix} target={tgt}")
+          for sev, vid, pkg, ver, fix, path, tgt in findings[:15]:
+              print(f"::warning title=Trivy {sev}::id={vid} pkg={pkg} installed={ver} fixed={fix} path={path} target={tgt}")
           PY
 
       - name: Run container smoke test (read-only rootfs + request mix + memory/latency budget)
