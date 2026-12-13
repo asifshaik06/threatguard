@@ -947,7 +947,7 @@ ThreatGuard separates unauthenticated read-only observation from privileged stat
 
 Choose the setup matching how you run ThreatGuard:
 
-- **Hosted Demo (`CG_DEMO_MODE=1`):** No key is needed to open the dashboard and inspect read-only views (public viewer / observer role). On hosted containers running with `CG_DEMO_MODE=1`, the app will **not** generate or write a `.cg_key` file; operator/admin login stays disabled unless you explicitly set `CG_API_KEY` in the host environment.
+- **Hosted Demo (`CG_DEMO_MODE=1`):** No key is needed to explore the hosted sandbox. Visitors automatically receive a CSRF-protected `cg_session` cookie (`role="demo"`, badge `[DEMO SANDBOX]`) enabling interactive attack simulations, per-visitor-isolated Scenario Lab runs, shipped Splunk fixture replays, HITL remediations against Moto, and SOC/FinOps workflows, guarded by per-IP write rate limits (`30`/min), a global concurrency cap on heavy operations, and lazy inactivity auto-resets (`CG_DEMO_IDLE_RESET_SECONDS=1800`). Admin-only operations (`POST /api/cost/demo-scenario/reset`, `GET /api/audit/export`, cross-visitor runs, non-fixture replays) return `403` for demo visitors; `.cg_key` is never generated and outbound Telegram polling/alerts remain disabled. Operator/admin login stays disabled unless `CG_API_KEY` is explicitly configured.
 - **Run Locally (`python app.py`):** When `CG_API_KEY` is unset and no `.cg_key` exists, first startup generates a cryptographically random 32-byte URL-safe key (`secrets.token_urlsafe(32)`), saves it to `.cg_key` (gitignored, owner-only permissions where supported by the OS), and prints one startup message containing the `.cg_key` path, how to read it later, and the initial key (shown on first creation only). Later starts do not regenerate or reprint the key; inspect it anytime with:
   ```powershell
   python scripts/show_key.py
@@ -983,15 +983,16 @@ By default, ThreatGuard runs in **Public Observer Mode** (`[PUBLIC DEMO]`). Unau
 
 The IAM capability graph endpoints (`GET /api/graph`, `/api/graph/paths/<principal_id>`, `/api/graph/all-paths`, `/api/graph/blast-radius/<target_id>`, `/api/graph/stats`) perform read-only analysis over the in-memory `IAMCapabilityGraph` (or refresh topology from active Moto/AWS clients when `?refresh=1`) and do not require operator authentication.
 
-### 21.4 Privileged Operations Requiring Operator Authorization
+### 21.4 Privileged Operations, Demo Sandbox Scope, and Admin-Only Endpoints
 
-All state-modifying `POST` endpoints decorated with `@require_auth` reject unauthenticated requests with **HTTP 401 Unauthorized** (and cookie-authenticated requests lacking a valid `X-CSRF-Token` with **HTTP 403 Forbidden**):
+All mutating endpoints (plus `GET /api/audit/export`) decorated with `@require_auth` reject unauthenticated callers with **HTTP 401 Unauthorized** (and cookie-authenticated requests lacking a valid `X-CSRF-Token` with **HTTP 403 Forbidden**). Under `CG_DEMO_MODE=1`, 22 interactive endpoints (`@require_auth(allow_demo=True)`) permit `demo` sessions while enforcing per-visitor scenario isolation and shipped-fixture replay limits, whereas 2 endpoints remain strictly `admin-only` (`403` for demo visitors):
 
-1. **Core Simulation, Decision & Rollback (`app.py`, `backend/dashboard_api.py`):** `/api/attack/<k>`, `/api/decide/<k>/<d>`, `/api/rollback/<k>`.
-2. **CloudTrail Dataset Replay (`backend/replay.py`):** `/api/replay/<dataset_id>`.
-3. **Simulation Lab (`backend/scenarios/api.py`):** `/api/scenarios/<id>/launch`, `/api/scenarios/runs/<run_id>/analyze`, `/remediate`, `/verify`, `/reset`, `/api/scenarios/custom`, and `/api/scenarios/validate-policy`.
-4. **SOC Alerts, Incidents & Remediations (`backend/soc/api.py`):** `/api/alerts/<id>/action`, `/api/alerts/<id>/escalate`, `/api/incidents`, `/api/incidents/<id>/action`, `/api/remediations/<id>/approve`, `/apply`, `/verify`, `/rollback`.
-5. **FinOps Reporting, Remediation Staging & Demo Control (`backend/cost/api.py`):** `/api/cost/reports/generate`, `/api/cost/findings/<id>/remediate`, `/api/cost/demo-scenario/load`, `/api/cost/demo-scenario/reset`.
+1. **Core Simulation, Decision & Rollback (`app.py`, `backend/dashboard_api.py`):** `/api/attack/<k>`, `/api/decide/<k>/<d>`, `/api/rollback/<k>` *(demo-allowed in `CG_DEMO_MODE=1`)*.
+2. **CloudTrail Dataset Replay (`backend/replay.py`):** `/api/replay/<dataset_id>` *(demo-allowed for shipped Apache-2.0 fixtures only; admin-only for local raw datasets)*.
+3. **Simulation Lab (`backend/scenarios/api.py`):** `/api/scenarios/<id>/launch`, `/api/scenarios/runs/<run_id>/analyze`, `/remediate`, `/verify`, `/reset`, `/api/scenarios/custom`, and `/api/scenarios/validate-policy` *(demo-allowed with per-session run isolation)*.
+4. **SOC Alerts, Incidents & Remediations (`backend/soc/api.py`):** `/api/alerts/<id>/action`, `/api/alerts/<id>/escalate`, `/api/incidents`, `/api/incidents/<id>/action`, `/api/remediations/<id>/approve`, `/apply`, `/verify`, `/rollback` *(demo-allowed)*.
+5. **FinOps Reporting, Remediation Staging & Demo Control (`backend/cost/api.py`):** `/api/cost/reports/generate`, `/api/cost/findings/<id>/remediate`, `/api/cost/demo-scenario/load` *(demo-allowed)*; `/api/cost/demo-scenario/reset` *(strictly `admin-only`)*.
+6. **Audit Ledger Export (`backend/dashboard_api.py`):** `GET /api/audit/export` *(strictly `admin-only`, redacted JSON/CSV download)*.
 
 ### 21.5 Operator Credential Configuration, Storage, and Generation Procedure
 
@@ -1125,7 +1126,8 @@ pip install -r requirements.txt
 | `CG_ALLOW_LIVE_SETUP` | `0` | Must be explicitly set to `1` to permit `safe_setup()` provisioning when `CG_LIVE_AWS=1`. |
 | `CG_MASK_IDS` | `1` | Masks 12-digit account IDs, AWS keys, and Telegram tokens in logs/audit strings. |
 | `CG_API_KEY` | *(empty -> auto-generated)* | Static operator token overriding `.cg_key`; required for admin login when `CG_DEMO_MODE=1`. |
-| `CG_DEMO_MODE` | `0` | Set to `1` on hosted demos: skips creating `.cg_key` and refuses admin login unless `CG_API_KEY` is set. |
+| `CG_DEMO_MODE` | `0` | Set to `1` on hosted demos: skips creating `.cg_key`, disables Telegram senders, enables `[DEMO SANDBOX]` visitor sessions, and requires `CG_API_KEY` for admin login. |
+| `CG_DEMO_IDLE_RESET_SECONDS` | `1800` | Inactivity timeout (seconds) before lazy auto-reset clears volatile state in `CG_DEMO_MODE=1`. |
 | `CG_BUCKET` | `student-records-demo` | Baseline S3 bucket initialized by `safe_setup()`. |
 | `AWS_ENDPOINT_URL` | `http://127.0.0.1:5000` *(optional override)* | Local Moto simulator URL validated by `backend/aws_guard.py`. |
 | `AWS_PROFILE` | *(commented out)* | Optional AWS CLI profile name for live AWS mode only. |
