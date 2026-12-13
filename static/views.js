@@ -399,7 +399,7 @@ function overview(){
     <div class="g3">
       ${card("Security posture","score over time","posture",240)}
       ${card("Anomaly score","scored events and threshold","anomaly",240,`
-        <button id="btn-reset-anomaly-zoom" class="btn sm" style="display:${(window._ANOMALY_ZOOM)?'inline-flex':'none'};height:22px;padding:0 7px;font-size:10.5px;font-weight:500;align-items:center;gap:3px;flex:none;box-sizing:border-box" title="Reset zoom to full time window" onclick="window.resetAnomalyZoom && window.resetAnomalyZoom()">
+        <button id="btn-reset-anomaly-zoom" class="btn sm" style="display:${(window._ANOMALY_ZOOM)?'inline-flex':'none'};height:22px;padding:0 7px;font-size:10.5px;font-weight:500;align-items:center;gap:3px;flex:none;box-sizing:border-box" title="Reset zoom to full time window">
           <svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
           Reset zoom
         </button>
@@ -459,8 +459,8 @@ function overview(){
       <div class="ph">
         <span class="pt">Cost Intelligence &amp; AWS Optimization</span>
         <div style="display:flex;gap:8px;align-items:center">
-          <a class="btn sm" href="#cost" onclick="window.COST_TAB='overview'">Open Cost Intelligence &rarr;</a>
-          <a class="btn sm primary" href="#cost" onclick="window.COST_TAB='reports'">Optimization Report &rarr;</a>
+          <a class="btn sm" href="#cost" data-cost-tab="overview">Open Cost Intelligence &rarr;</a>
+          <a class="btn sm primary" href="#cost" data-cost-tab="reports">Optimization Report &rarr;</a>
         </div>
       </div>
       <div class="pb">
