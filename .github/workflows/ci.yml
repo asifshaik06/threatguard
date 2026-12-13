@@ -73,11 +73,39 @@ jobs:
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: threatguard-ci
-          format: table
+          format: json
+          output: trivy-results.json
           exit-code: "1"
           ignore-unfixed: true
           vuln-type: os,library
           severity: CRITICAL,HIGH
+
+      - name: Surface Trivy findings summary
+        if: always()
+        run: |
+          python - <<'PY'
+          import json, os
+          p = "trivy-results.json"
+          if not os.path.exists(p):
+              print("::warning title=Trivy Diagnostic::trivy-results.json was NOT generated (scanner errored before output).")
+              raise SystemExit(0)
+          data = json.load(open(p, encoding="utf-8"))
+          findings = []
+          for res in data.get("Results", []) or []:
+              target = res.get("Target", "")
+              for v in res.get("Vulnerabilities", []) or []:
+                  findings.append((
+                      v.get("Severity", ""),
+                      v.get("VulnerabilityID", ""),
+                      v.get("PkgName", ""),
+                      v.get("InstalledVersion", ""),
+                      v.get("FixedVersion", ""),
+                      target,
+                  ))
+          print(f"::notice title=Trivy Summary::Total findings={len(findings)}")
+          for sev, vid, pkg, ver, fix, tgt in findings[:15]:
+              print(f"::warning title=Trivy {sev}::id={vid} pkg={pkg} installed={ver} fixed={fix} target={tgt}")
+          PY
 
       - name: Run container smoke test (read-only rootfs + request mix + memory/latency budget)
         run: |
