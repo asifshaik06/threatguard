@@ -965,7 +965,7 @@ Understanding the security model requires distinguishing between the four tokens
 | :--- | :--- | :--- | :--- |
 | **Master API Key** (`CG_API_KEY` / `_ACTIVE_API_KEY`) | Server-side authorization secret for programmatic API calls, CLI, and automated tests. | Read from `CG_API_KEY` env var or `.cg_key` at repository root (auto-generated on startup if absent). Persistent across restarts. | Sent in `X-API-Key` or `Authorization: Bearer <token>` headers. Never sent in `/api/auth/session` or HTML responses. |
 | **Operator Access Credential** | Secret submitted by human operators into the dashboard login modal. | Entered into the login modal; compared server-side via `secrets.compare_digest` against `_ACTIVE_API_KEY`. Not persisted in browser storage. | Sent once via `POST /api/auth/login` JSON payload (`key`, `token`, or `password`). |
-| **Session Cookie** (`cg_session`) | Server-managed browser session token issued upon successful operator login. | Stored in memory inside `SessionStore` (8-hour TTL = `28800`s). Set with `HttpOnly`, `SameSite=Lax`, and `Secure=request.is_secure`. | Sent automatically by the browser on same-origin requests (`credentials: "include"`). |
+| **Session Cookie** (`cg_session`) | Server-managed browser session token issued upon successful operator login. | Stored in memory inside `SessionStore` (1-hour TTL = `3600`s). Set with `HttpOnly`, `SameSite=Lax`, and `Secure=request.is_secure or CG_SECURE_COOKIES=1`. | Sent automatically by the browser on same-origin requests (`credentials: "include"`). |
 | **Anti-CSRF Token** (`X-CSRF-Token`) | Per-session random 24-byte hex token (`secrets.token_hex(24)`) bound to `cg_session`. | Stored in `SessionStore` and held in browser tab memory (`window.CG_CSRF_TOKEN`). | Sent in `X-CSRF-Token` header on state-modifying cookie requests (`POST`, `PUT`, `DELETE`, `PATCH`). |
 
 ### 21.2 Public Viewer Access (Public Observer Mode)
@@ -1019,12 +1019,12 @@ All state-modifying `POST` endpoints decorated with `@require_auth` reject unaut
 
 1. **Initiate Login:** Click **Operator Login** in the top-right header to open the authentication modal.
 2. **Enter Credential & Submit:** Submit the operator token (`POST /api/auth/login` with `{"key": "<credential>"}`). The backend validates in constant time (`secrets.compare_digest`).
-3. **Session Establishment (HTTP 200):** `SessionStore.create_session()` issues a 32-byte hex `session_id` (`cg_session` cookie with `HttpOnly`, `SameSite=Lax`, `Secure=request.is_secure`, `max_age=28800`) and a 24-byte hex `csrf_token`. The UI badge updates to `[OPERATOR]`.
+3. **Session Establishment (HTTP 200):** `SessionStore.create_session()` issues a 32-byte hex `session_id` (`cg_session` cookie with `HttpOnly`, `SameSite=Lax`, `Secure=request.is_secure or CG_SECURE_COOKIES=1`, `max_age=3600`) and a 24-byte hex `csrf_token`. The UI badge updates to `[OPERATOR]`.
 4. **Termination (Logout):** Clicking **Logout** submits `POST /api/auth/logout`, removing the session from `SessionStore` and clearing `cg_session` (`expires=0`).
 
 ### 21.7 Session Expiration and Automatic Reconciliation
 
-- **Server-Side TTL:** `SessionStore` enforces an 8-hour (`28800`-second) lifetime; expired entries are purged lazily during `create_session()` and `get_session()`. Note that `SessionStore` is in-memory, so restarting `app.py` invalidates active browser sessions.
+- **Server-Side TTL:** `SessionStore` enforces a 1-hour (`3600`-second) lifetime and rotates session IDs on every login; expired entries are purged lazily during `create_session()` and `get_session()`. Note that `SessionStore` is in-memory, so restarting `app.py` invalidates active browser sessions.
 - **Client-Side Polling:** The dashboard polls `GET /api/auth/session` periodically and downgrades to Public Observer Mode if a session expires; any `401` on a privileged request prompts re-authentication.
 
 ### 21.8 Cross-Site Request Forgery (CSRF) Protection

@@ -179,11 +179,15 @@ def test_dashboard_cost_intelligence_routes_present_and_no_export_endpoints(clie
     resp_html = client.get("/")
     assert resp_html.status_code == 200
     assert b"Cost Intelligence" in resp_html.data
-    assert b"Optimization Reports" in resp_html.data
+    assert b"/static/app.js" in resp_html.data
     assert b"cost-reports-layout" in resp_html.data
     assert b"cost-history-panel" in resp_html.data
     assert b"cost-report-detail" in resp_html.data
     assert b"cost-tbl" in resp_html.data
+
+    resp_app_js = client.get("/static/app.js")
+    assert resp_app_js.status_code == 200
+    assert b"Optimization Reports" in resp_app_js.data
 
     # Ensure no PDF/CSV/JSON download endpoints exist for cost reports
     assert client.get("/api/cost/reports/export").status_code == 404
