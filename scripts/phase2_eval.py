@@ -393,8 +393,8 @@ def main() -> None:
     ap.add_argument("--seeds", type=int, default=20)
     ap.add_argument("--n-boot", type=int, default=1000)
     ap.add_argument("--flaws-files", type=int, default=3)
-    ap.add_argument("--json-out", default="reports/phase2_results.json")
-    ap.add_argument("--md-out", default="reports/ml_phase2_report.md")
+    ap.add_argument("--json-out", default="docs/evaluation/raw/phase2_results.json")
+    ap.add_argument("--md-out", default="docs/evaluation/ml_phase2_report.md")
     args = ap.parse_args()
 
     data = run_phase2(seeds=args.seeds, n_boot=args.n_boot, flaws_files=args.flaws_files)

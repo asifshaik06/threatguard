@@ -103,12 +103,12 @@ All synthetic datasets below are explicitly **synthetic**; `splunk_*` (`7` windo
 
 ```powershell
 .venv\Scripts\python.exe scripts/train_eval.py --verify-only
-.venv\Scripts\python.exe scripts/train_eval.py --split-mode time --attack-mode easy --eval-only --metrics-output reports/phase1_time_easy.json
-.venv\Scripts\python.exe scripts/train_eval.py --split-mode time --attack-mode hard --eval-only --metrics-output reports/phase1_time_hard.json
-.venv\Scripts\python.exe scripts/train_eval.py --split-mode identity --attack-mode easy --eval-only --metrics-output reports/phase1_identity_easy.json
-.venv\Scripts\python.exe scripts/train_eval.py --split-mode identity --attack-mode hard --eval-only --metrics-output reports/phase1_identity_hard.json
-.venv\Scripts\python.exe scripts/multi_seed.py 20 --split-mode time --attack-mode easy --output reports/phase1_multiseed_time_easy.md
-.venv\Scripts\python.exe scripts/multi_seed.py 20 --split-mode time --attack-mode hard --output reports/phase1_multiseed_time_hard.md
-.venv\Scripts\python.exe scripts/multi_seed.py 20 --split-mode identity --attack-mode easy --output reports/phase1_multiseed_identity_easy.md
-.venv\Scripts\python.exe scripts/multi_seed.py 20 --split-mode identity --attack-mode hard --output reports/phase1_multiseed_identity_hard.md
+.venv\Scripts\python.exe scripts/train_eval.py --split-mode time --attack-mode easy --eval-only --metrics-output docs/evaluation/raw/phase1_time_easy.json
+.venv\Scripts\python.exe scripts/train_eval.py --split-mode time --attack-mode hard --eval-only --metrics-output docs/evaluation/raw/phase1_time_hard.json
+.venv\Scripts\python.exe scripts/train_eval.py --split-mode identity --attack-mode easy --eval-only --metrics-output docs/evaluation/raw/phase1_identity_easy.json
+.venv\Scripts\python.exe scripts/train_eval.py --split-mode identity --attack-mode hard --eval-only --metrics-output docs/evaluation/raw/phase1_identity_hard.json
+.venv\Scripts\python.exe scripts/multi_seed.py 20 --split-mode time --attack-mode easy --output docs/evaluation/raw/phase1_multiseed_time_easy.md
+.venv\Scripts\python.exe scripts/multi_seed.py 20 --split-mode time --attack-mode hard --output docs/evaluation/raw/phase1_multiseed_time_hard.md
+.venv\Scripts\python.exe scripts/multi_seed.py 20 --split-mode identity --attack-mode easy --output docs/evaluation/raw/phase1_multiseed_identity_easy.md
+.venv\Scripts\python.exe scripts/multi_seed.py 20 --split-mode identity --attack-mode hard --output docs/evaluation/raw/phase1_multiseed_identity_hard.md
 ```

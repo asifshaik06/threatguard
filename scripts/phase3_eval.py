@@ -641,8 +641,8 @@ def main() -> None:
     ap = argparse.ArgumentParser(description="Run Phase 3 ML baselines and diagnostics.")
     ap.add_argument("--seeds", type=int, default=20)
     ap.add_argument("--n-boot", type=int, default=1000)
-    ap.add_argument("--json-out", default="reports/phase3_results.json")
-    ap.add_argument("--md-out", default="reports/ml_phase3_report.md")
+    ap.add_argument("--json-out", default="docs/evaluation/raw/phase3_results.json")
+    ap.add_argument("--md-out", default="docs/evaluation/ml_phase3_report.md")
     args = ap.parse_args()
 
     data = {

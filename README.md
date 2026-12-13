@@ -239,25 +239,18 @@ cloudguardian/                  # Local repository root (ThreatGuard application
 |   |-- metadata/               # Dataset documentation (flaws.cloud & Splunk)
 |   |-- processed/              # Top reviewed alert sample CSV
 |   |-- raw/                    # Compressed flaws.cloud logs and Splunk attack JSONs
-|-- docs/                       # Architecture records, ML metrics, and technical guides
-|   |-- abstracts/
-|   |-- CODEBASE_EXPLANATION.md
-|   |-- FINAL_REPOSITORY_CLEANUP_REPORT.md
-|   |-- FLASK_BACKEND_EXPLANATION.md
-|   |-- ML_MODEL_EXPLANATION.md
-|   |-- ML_PYTHON_CODE_GUIDE.md
-|   |-- PROJECT_CODE_VIVA.md
-|   |-- decisions.md
-|   |-- log.md
+|-- docs/                       # Evaluation reports, ML metrics, and PR/evasion figures
+|   |-- evaluation/             # ML rigor audit and Phases 1-5 evaluation reports
+|   |   `-- raw/                # Raw phase evaluation JSON and multi-seed summaries
 |   |-- ml_results.json
+|   |-- multi_seed_results.json
 |   |-- multi_seed_results.md
-|   |-- portfolio_launch_assets.md
 |   |-- results_table.md
+|   |-- pr_curve_*.png          # Precision-Recall curves (Phase 2)
+|   `-- evasion_sweep_*.png     # Slow-and-low evasion sweep plots (Phase 4)
 |-- models/                     # Trained ML model artifacts
 |   |-- baseline_v1.joblib      # Preserved legacy v1 artifact (tau = 0.610)
-|   |-- baseline_v2.joblib      # Production v2 OR-ensemble + Z-score + IF artifact
-|-- reports/                    # ML rigor evaluation & QA audit reports
-|   |-- independent_qa_audit.md
+|   `-- baseline_v2.joblib      # Production v2 OR-ensemble + Z-score + IF artifact
 |-- scripts/                    # Training, validation, quality, and security scripts
 |   |-- gitleaks_precommit.py
 |   |-- make_table.py
@@ -340,7 +333,7 @@ ThreatGuard evaluates unsupervised behavioral detectors trained on **synthetic**
 2. **Isolation Forest (Selectable Standalone Mode):**
    An ensemble of $T = 200$ isolation trees (`IsolationForest(n_estimators=200, random_state=0)`) partitioning `log1p`-compressed and `StandardScaler`-standardized features, with negated `score_samples(x_scaled)`.
 3. **Z-Score Statistical Detector:**
-   Computes the maximum standardized deviation across the 12 `log1p`-preprocessed features using a standard-deviation floor of `0.1` (`std_floored = max(sqrt(var), 0.1)`).
+   Computes the maximum standardized deviation across the 12 `log1p`-preprocessed features using a standard-deviation floor of `0.1` (`ZSCORE_VARIANCE_FLOOR = 0.1`, `std_floored = max(sqrt(var), 0.1)`). Because synthetic benign training windows contain zero variance on `sensitive_count`, `iam_change_count`, and `first_ip`, this floor was added after inspecting the Splunk S3 public bucket run; consequently, the `7` real Splunk windows are treated strictly as development cases rather than an untouched test set.
 4. **Benchmark Baselines (`LOF` and `OneClassSVM`):**
    Evaluated alongside `OR Ensemble`, `Z-score`, and `Isolation Forest` using `LocalOutlierFactor(n_neighbors=20, novelty=True)` and `OneClassSVM(nu=0.01, gamma="scale")`.
 
@@ -1340,7 +1333,7 @@ All routes marked **Required** enforce `@require_auth` (HTTP `401` if unauthenti
 - **Synthetic, Author-Written Generator:** The primary training, validation, and test datasets (`gen_benign`, `gen_attacks`, `gen_attacks_full_mimicry`) are **synthetic** traces authored in `backend/ml_engine/pipeline.py`. Precision, recall, F1, PR-AUC, and benign FPR measured on these synthetic benchmarks do not imply equivalent detection accuracy on production multi-tenant AWS accounts.
 - **Synthetic Calibration & Required Per-Environment Baseline Period:** Thresholds in `models/baseline_v2.joblib` are calibrated exclusively on **synthetic benign data** (`Days 10–13` of `gen_benign`). Any real AWS deployment requires collecting a **per-environment benign baseline period** and recalibrating thresholds to that organization's normal API distribution before enabling production alerting.
 - **OR Ensemble Precision-Recall Trade-Off vs. Standalone Z-score:** By flagging a window whenever *either* Isolation Forest or Z-score exceeds its `99.5th` validation percentile, the OR ensemble deliberately **trades precision and higher benign FPR for higher recall** vs. Z-score alone (`0.942` vs `0.910` recall and `0.793` vs `0.888` precision over 20 seeds on `time` x `synthetic hard`; `0.924` vs `0.894` recall and `0.894` vs `0.978` precision on `identity` x `synthetic hard`). Operators requiring lower false-alarm volume can switch via `DETECTOR_MODE` or retune per-environment thresholds.
-- **Unlabelled Real-Data Alert Rates Are Not False-Positive Rates:** Public `flaws.cloud` logs (`43,847` windows across 3 chunks) have no per-window ground-truth attack vs. benign labels. Reported percentages (`29.06%` `OR Ensemble`, `19.06%` `Z-score`, `16.07%` `Isolation Forest`) are **unlabelled real alert rates only and NOT false-positive rates (FPR)**, and `Splunk` (`7` windows) represents small development test cases. This alert-rate gap shows that synthetic benign thresholds do not transfer directly to real AWS accounts without local calibration.
+- **Unlabelled Real-Data Alert Rates Are Not False-Positive Rates:** Public `flaws.cloud` logs (`43,847` windows across 3 chunks) have no per-window ground-truth attack vs. benign labels. Reported percentages (`29.06%` `OR Ensemble`, `19.06%` `Z-score`, `16.07%` `Isolation Forest`) are **unlabelled real alert rates only and NOT false-positive rates (FPR)**, and the `7` real `Splunk` windows are **development cases** rather than a held-out test set (used when calibrating `ZSCORE_VARIANCE_FLOOR = 0.1` after observing zero benign training variance on sensitive/IAM features). This alert-rate gap shows that synthetic benign thresholds do not transfer directly to real AWS accounts without local calibration.
 - **Moto Simulator Fidelity:** ThreatGuard targets the local Moto AWS emulator (`http://127.0.0.1:5000`) by default (`CG_ALLOW_LIVE_SETUP=1` guards live AWS setup; live FinOps mutations remain blocked). Moto omits AWS Organizations SCPs, real CloudTrail delivery latency, `cloudtrail:LookupEvents`, CloudWatch CPU/memory time series, and S3/EBS billing nuances.
 - **Small Identity Cohort:** Controlled datasets simulate `25` synthetic IAM identities (`15` train / `5` validation / `5` test in `identity` split), causing wide user-cluster bootstrap intervals (`5` held-out principals) and limiting generalization across large diverse organizations.
 - **Behavioral Drift:** Identity features (`first_ip`, `first_service_ratio`, `off_hours`, `call_velocity`) drift as teams onboard new developers, CI/CD jobs, and services, necessitating periodic retraining and validation recalibration.
@@ -1353,14 +1346,14 @@ All routes marked **Required** enforce `@require_auth` (HTTP `401` if unauthenti
 
 To avoid overclaiming metrics from an early leaky evaluation, the ML pipeline was audited and strengthened step by step on `feature/ml-eval-rigor` before producing `models/baseline_v2.joblib`:
 
-| Phase | Key Audit / Change | Observed Outcome (synthetic easy / synthetic hard / mimicry / unlabelled real, `reports/`) |
+| Phase | Key Audit / Change | Observed Outcome (synthetic easy / synthetic hard / mimicry / unlabelled real, `docs/evaluation/`) |
 | --- | --- | --- |
-| **Phase 0 (Audit)** | Audited legacy `train_eval.py` & `baseline_v1.joblib` | Identified temporal windowing + stateful `hist[p]` leakage and post-attack contamination (`baseline_v1.joblib` **synthetic easy** IF `F1 = 0.857`, `flaws.cloud` **unlabelled real** alert rate `18.61%`, `reports/ml_rigor_audit.md`). |
-| **Phase 1 (Splits & Hard Attacks)** | Added leakage-free `time` (`freeze_history=True`) & `identity` disjoint splits, `update_on_attack=False`, post-attack tagging, and `hard` synthetic mode | Over 20 seeds, IF F1 dropped from `0.821` (`time`, **synthetic easy**) to `0.442 +/- 0.083` (`time`, **synthetic hard**) and `0.401 +/- 0.073` (`identity`, **synthetic hard**), while Z-score scored `0.843 +/- 0.080` and `0.885 +/- 0.059` (`reports/ml_phase1_comparison.md`). |
-| **Phase 2 (Metrics & CIs)** | Added PR-AUC, ROC-AUC, window & user-cluster bootstrap CIs, detection latency, fleet alert scaling, and PR curves | Quantified wide user-cluster CIs on `5` test users and confirmed standalone IF missed slow-and-low/privesc/evasion runs (`6/16` `identity` **synthetic hard** vs Z-score `12/16`, `reports/ml_phase2_report.md`). |
-| **Phase 3 (Baselines & `hard-v2`)** | Benchmarked Rule baseline, supervised Random Forest upper bound, IF sparsity diagnostics, `OR Ensemble (IF+Z, q=0.995)`, and held-out **synthetic hard-v2** | `3–4` of `12` features were constant zero in benign train; RF upper bound reached `0.941` (`time`, **synthetic hard**) vs Rule `0.466`; `OR Ensemble` lifted recall over standalone IF (`reports/ml_phase3_report.md`). |
-| **Phase 4 (Ablations & Evasion)** | Tested feature drops, `1/5/15m` windows, IF hyperparameters, and slow-and-low call scaling | Dropping unguarded `error_ratio` raised `OR Ensemble` F1 (`0.848 -> 0.895` `time`, **synthetic hard**) due to single-call error noise; slow-and-low sweeps quantified recall collapse below `0.25x` intensity (`reports/ml_phase4_report.md`). |
-| **Phase 5 (XAI & `error_ratio` Follow-Up)** | Validated `xai.py` vs `-shap.TreeExplainer`, deletion tests, **mimicry** test, and `min_calls_guard_5` on validation -> **synthetic hard-v3** | `xai.py` achieved Spearman `0.678`/`0.764` (`synthetic hard`) and top-1 deletion drops `0.0785`/`0.0719` vs random `0.0114`/`0.0107`; exposed **mimicry** collapse (`~0.01–0.02` F1); selected `min_calls_guard_5` (`OR-Ens` F1 `0.780 -> 0.847` `time` & `0.901 -> 0.935` `identity` on **synthetic hard-v3**, `reports/ml_phase5_report.md`). |
+| **Phase 0 (Audit)** | Audited legacy `train_eval.py` & `baseline_v1.joblib` | Identified temporal windowing + stateful `hist[p]` leakage and post-attack contamination (`baseline_v1.joblib` **synthetic easy** IF `F1 = 0.857`, `flaws.cloud` **unlabelled real** alert rate `18.61%`, `docs/evaluation/ml_rigor_audit.md`). |
+| **Phase 1 (Splits & Hard Attacks)** | Added leakage-free `time` (`freeze_history=True`) & `identity` disjoint splits, `update_on_attack=False`, post-attack tagging, and `hard` synthetic mode | Over 20 seeds, IF F1 dropped from `0.821` (`time`, **synthetic easy**) to `0.442 +/- 0.083` (`time`, **synthetic hard**) and `0.401 +/- 0.073` (`identity`, **synthetic hard**), while Z-score scored `0.843 +/- 0.080` and `0.885 +/- 0.059` (`docs/evaluation/ml_phase1_comparison.md`). |
+| **Phase 2 (Metrics & CIs)** | Added PR-AUC, ROC-AUC, window & user-cluster bootstrap CIs, detection latency, fleet alert scaling, and PR curves | Quantified wide user-cluster CIs on `5` test users and confirmed standalone IF missed slow-and-low/privesc/evasion runs (`6/16` `identity` **synthetic hard** vs Z-score `12/16`, `docs/evaluation/ml_phase2_report.md`). |
+| **Phase 3 (Baselines & `hard-v2`)** | Benchmarked Rule baseline, supervised Random Forest upper bound, IF sparsity diagnostics, `OR Ensemble (IF+Z, q=0.995)`, and held-out **synthetic hard-v2** | `3–4` of `12` features were constant zero in benign train; RF upper bound reached `0.941` (`time`, **synthetic hard**) vs Rule `0.466`; `OR Ensemble` lifted recall over standalone IF (`docs/evaluation/ml_phase3_report.md`). |
+| **Phase 4 (Ablations & Evasion)** | Tested feature drops, `1/5/15m` windows, IF hyperparameters, and slow-and-low call scaling | Dropping unguarded `error_ratio` raised `OR Ensemble` F1 (`0.848 -> 0.895` `time`, **synthetic hard**) due to single-call error noise; slow-and-low sweeps quantified recall collapse below `0.25x` intensity (`docs/evaluation/ml_phase4_report.md`). |
+| **Phase 5 (XAI & `error_ratio` Follow-Up)** | Validated `xai.py` vs `-shap.TreeExplainer`, deletion tests, **mimicry** test, and `min_calls_guard_5` on validation -> **synthetic hard-v3** | `xai.py` achieved Spearman `0.678`/`0.764` (`synthetic hard`) and top-1 deletion drops `0.0785`/`0.0719` vs random `0.0114`/`0.0107`; exposed **mimicry** collapse (`~0.01–0.02` F1); selected `min_calls_guard_5` (`OR-Ens` F1 `0.780 -> 0.847` `time` & `0.901 -> 0.935` `identity` on **synthetic hard-v3**, `docs/evaluation/ml_phase5_report.md`). |
 
 ---
 

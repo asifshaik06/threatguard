@@ -4,8 +4,8 @@ File: scripts/phase4_eval.py
 Purpose:
 Runs all five Phase 4 ablation and robustness experiments on `synthetic hard` and
 freshly seeded evasion sweeps (`time` and `identity` splits, 20 seeds), saves raw JSON
-to `reports/phase4_results.json`, plots evasion curves under `docs/`, and writes
-`reports/ml_phase4_report.md`.
+to `docs/evaluation/raw/phase4_results.json`, plots evasion curves under `docs/`, and writes
+`docs/evaluation/ml_phase4_report.md`.
 """
 
 import argparse
@@ -268,8 +268,8 @@ def main() -> None:
     ap = argparse.ArgumentParser(description="Run Phase 4 ML ablations and robustness sweeps.")
     ap.add_argument("--seeds", type=int, default=20)
     ap.add_argument("--n-boot", type=int, default=1000)
-    ap.add_argument("--json-out", default="reports/phase4_results.json")
-    ap.add_argument("--md-out", default="reports/ml_phase4_report.md")
+    ap.add_argument("--json-out", default="docs/evaluation/raw/phase4_results.json")
+    ap.add_argument("--md-out", default="docs/evaluation/ml_phase4_report.md")
     args = ap.parse_args()
 
     print("1/5 Computing baseline bootstrap CIs...", flush=True)

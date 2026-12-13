@@ -3,8 +3,8 @@ File: scripts/phase5_eval.py
 
 Purpose:
 Runs Phase 5 XAI validation, full-mimicry stress test, and validation-first `error_ratio`
-follow-up, saving JSON to `reports/phase5_results.json` and Markdown report to
-`reports/ml_phase5_report.md`.
+follow-up, saving JSON to `docs/evaluation/raw/phase5_results.json` and Markdown report to
+`docs/evaluation/ml_phase5_report.md`.
 """
 
 import argparse
@@ -229,8 +229,8 @@ def main() -> None:
     ap = argparse.ArgumentParser(description="Run Phase 5 XAI validation and stress tests.")
     ap.add_argument("--seeds", type=int, default=20)
     ap.add_argument("--n-boot", type=int, default=1000)
-    ap.add_argument("--json-out", default="reports/phase5_results.json")
-    ap.add_argument("--md-out", default="reports/ml_phase5_report.md")
+    ap.add_argument("--json-out", default="docs/evaluation/raw/phase5_results.json")
+    ap.add_argument("--md-out", default="docs/evaluation/ml_phase5_report.md")
     args = ap.parse_args()
 
     print("1/3 Running XAI validation (Tree-Path vs SHAP, deletion, causal hit rate, unified OR)...", flush=True)
