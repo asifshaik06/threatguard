@@ -22,6 +22,7 @@ sys.exit(1)
 
 export HOST="${HOST:-0.0.0.0}"
 export PORT="${PORT:-8000}"
+export CG_AUDIT_DB_PATH="${CG_AUDIT_DB_PATH:-/tmp/cg_audit.db}"
 
 # Single-worker Flask server preserves in-memory SOCStore, SessionStore, and Scenario state
 exec python app.py

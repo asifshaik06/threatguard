@@ -17,3 +17,5 @@ services:
         value: "2"
       - key: HOST
         value: "0.0.0.0"
+      - key: CG_AUDIT_DB_PATH
+        value: "/tmp/cg_audit.db"
