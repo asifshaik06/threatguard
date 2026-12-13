@@ -33,6 +33,8 @@ import boto3
 from botocore.config import Config
 from botocore.exceptions import ClientError, EndpointConnectionError
 
+from backend.security import is_demo_mode
+
 logger = logging.getLogger("threatguard.aws_guard")
 
 # Authorized local emulator hostnames allowed when CG_LIVE_AWS is not enabled.
@@ -127,7 +129,9 @@ def validate_endpoint_url(endpoint_url: str) -> str:
 
 
 def is_live_aws() -> bool:
-    """Return True if ThreatGuard is explicitly configured for Live AWS (`CG_LIVE_AWS=1`)."""
+    """Return True if ThreatGuard is explicitly configured for Live AWS (`CG_LIVE_AWS=1`) outside demo mode."""
+    if is_demo_mode():
+        return False
     return os.getenv("CG_LIVE_AWS") == "1"
 
 

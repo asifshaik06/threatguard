@@ -74,7 +74,9 @@ from backend.security import (
     is_authenticated,
     is_csrf_valid,
     is_demo_mode,
+    is_secure_cookies_enabled,
     is_telegram_user_authorized,
+    login_rate_limiter,
     redact_sensitive_data,
     require_auth,
     session_store,
@@ -1013,6 +1015,12 @@ def favicon() -> Any:
     return send_from_directory("static", "favicon.ico")
 
 
+@app.get("/healthz")
+def healthz() -> Any:
+    """Lightweight container health check endpoint accessing no shared state or database."""
+    return jsonify({"ok": True, "status": "healthy"}), 200
+
+
 @app.get("/api/auth/session")
 def auth_session() -> Any:
     """Check active session status and provide CSRF token if authenticated as operator.
@@ -1038,6 +1046,21 @@ def auth_session() -> Any:
 @app.post("/api/auth/login")
 def auth_login() -> Any:
     """Authenticate operator and establish a secure, server-managed session with CSRF protection."""
+    client_ip = (request.access_route[0] if request.access_route else request.remote_addr) or "unknown"
+    allowed, retry_after = login_rate_limiter.check_and_record(client_ip)
+    if not allowed:
+        resp = make_response(
+            jsonify(
+                {
+                    "ok": False,
+                    "error": "Too many login attempts. Please try again later.",
+                }
+            ),
+            429,
+        )
+        resp.headers["Retry-After"] = str(retry_after)
+        return resp
+
     if is_demo_mode() and not get_active_api_key():
         return (
             jsonify(
@@ -1082,7 +1105,7 @@ def auth_login() -> Any:
         session_id,
         httponly=True,
         samesite="Lax",
-        secure=request.is_secure,
+        secure=request.is_secure or is_secure_cookies_enabled(),
         path="/",
         max_age=28800,
     )
@@ -1111,6 +1134,7 @@ def auth_logout() -> Any:
         "",
         httponly=True,
         samesite="Lax",
+        secure=request.is_secure or is_secure_cookies_enabled(),
         expires=0,
         path="/",
     )
@@ -1305,8 +1329,10 @@ def run_server() -> None:
         threading.Thread(target=tg_poll, daemon=True).start()
 
     emit_key_startup_notice()
-    logger.info("Starting ThreatGuard server on port 8000...")
-    app.run(port=8000)
+    host = os.getenv("HOST", "127.0.0.1")
+    port = int(os.getenv("PORT", "8000"))
+    logger.info("Starting ThreatGuard server on %s:%s...", host, port)
+    app.run(host=host, port=port, debug=False)
 
 
 if __name__ == "__main__":

@@ -22,13 +22,14 @@ Interactions with other modules:
 
 # Standard library imports: functools.wraps preserves route function metadata for Flask,
 # secrets provides cryptographic random tokens and constant-time comparison (compare_digest).
+from collections import deque
 from functools import wraps
 import os
 import re
 import secrets
 import threading
 import time
-from typing import Any, Callable, Dict, Optional, Set, Tuple
+from typing import Any, Callable, Deque, Dict, Optional, Set, Tuple
 
 # Third-party Flask imports for request inspection and JSON error responses.
 from flask import Request, jsonify, request
@@ -86,6 +87,11 @@ _KEY_INIT_STATE: Dict[str, Any] = {
 def is_demo_mode() -> bool:
     """Return True when ThreatGuard is running in hosted demo mode (CG_DEMO_MODE=1)."""
     return os.getenv("CG_DEMO_MODE", "").strip().lower() in {"1", "true", "yes"}
+
+
+def is_secure_cookies_enabled() -> bool:
+    """Return True when Secure session cookies are forced via CG_SECURE_COOKIES=1."""
+    return os.getenv("CG_SECURE_COOKIES", "").strip().lower() in {"1", "true", "yes"}
 
 
 def _default_key_file_path() -> str:
@@ -347,6 +353,40 @@ class SessionStore:
 
 # Global singleton session store used across Flask routes.
 session_store = SessionStore()
+
+
+class LoginRateLimiter:
+    """Thread-safe sliding-window rate limiter for operator login requests."""
+
+    def __init__(self, max_attempts: int = 5, window_seconds: float = 60.0) -> None:
+        self._lock = threading.Lock()
+        self._max_attempts = max_attempts
+        self._window = window_seconds
+        self._attempts: Dict[str, Deque[float]] = {}
+
+    def check_and_record(self, client_ip: str) -> Tuple[bool, int]:
+        """Record an attempt for client_ip and return (allowed, retry_after_seconds)."""
+        now = time.monotonic()
+        cutoff = now - self._window
+        key = (client_ip or "unknown").strip() or "unknown"
+        with self._lock:
+            q = self._attempts.setdefault(key, deque())
+            while q and q[0] <= cutoff:
+                q.popleft()
+            if len(q) >= self._max_attempts:
+                retry_after = max(1, int(self._window - (now - q[0])) + 1)
+                return False, retry_after
+            q.append(now)
+            return True, 0
+
+    def clear(self) -> None:
+        """Clear tracked login attempts (intended for test isolation)."""
+        with self._lock:
+            self._attempts.clear()
+
+
+# Global login rate limiter enforcing 5 attempts per minute per IP.
+login_rate_limiter = LoginRateLimiter(max_attempts=5, window_seconds=60.0)
 
 
 def _matches_active_key(token: Optional[str]) -> bool:

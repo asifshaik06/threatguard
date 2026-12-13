@@ -19,6 +19,7 @@ from backend.security import (
     CSRF_HEADER,
     SESSION_COOKIE_NAME,
     get_active_api_key,
+    login_rate_limiter,
     session_store,
     set_active_api_key,
 )
@@ -28,9 +29,11 @@ from backend.security import (
 def client():
     flask_app.config["TESTING"] = True
     session_store.clear()
+    login_rate_limiter.clear()
     with flask_app.test_client() as client:
         yield client
     session_store.clear()
+    login_rate_limiter.clear()
 
 
 @pytest.fixture
@@ -274,3 +277,43 @@ def test_api_key_never_appears_in_http_responses_or_logs(client, active_key, cap
     assert active_key not in good_login.headers.get("Set-Cookie", "")
 
     assert active_key not in caplog.text
+
+
+def test_login_rate_limit_enforces_five_per_minute(client):
+    """Verify POST /api/auth/login enforces 5 requests per minute per IP with 429."""
+    for _ in range(5):
+        resp = client.post("/api/auth/login", json={"key": "wrong-secret-key"})
+        assert resp.status_code == 401
+
+    limited = client.post("/api/auth/login", json={"key": "wrong-secret-key"})
+    assert limited.status_code == 429
+    assert limited.get_json()["ok"] is False
+    assert "Retry-After" in limited.headers
+
+
+def test_secure_cookies_flag_sets_secure_attribute(client, active_key, monkeypatch):
+    """Verify CG_SECURE_COOKIES=1 sets Secure on cg_session cookie even over HTTP."""
+    monkeypatch.setenv("CG_SECURE_COOKIES", "1")
+    resp = client.post("/api/auth/login", json={"key": active_key})
+    assert resp.status_code == 200
+    cookie_header = resp.headers.get("Set-Cookie", "")
+    assert "Secure" in cookie_header
+    assert "HttpOnly" in cookie_header
+
+
+def test_healthz_endpoint_returns_200_without_auth(client):
+    """Verify GET /healthz returns 200 healthy status without auth."""
+    resp = client.get("/healthz")
+    assert resp.status_code == 200
+    data = resp.get_json()
+    assert data["ok"] is True
+    assert data["status"] == "healthy"
+
+
+def test_demo_mode_never_enters_live_aws_even_if_flag_set(monkeypatch):
+    """Verify CG_DEMO_MODE=1 forces simulator mode and ignores CG_LIVE_AWS=1."""
+    from backend.aws_guard import is_live_aws
+
+    monkeypatch.setenv("CG_DEMO_MODE", "1")
+    monkeypatch.setenv("CG_LIVE_AWS", "1")
+    assert is_live_aws() is False
