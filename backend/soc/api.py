@@ -948,7 +948,7 @@ def register_soc_api(
                 "description": "Operator approval workflow enforcing human-in-the-loop control before applying changes.",
                 "evaluator_question": "Why must automated cloud remediation require human approval rather than firing fully autonomously?",
                 "demonstration_action": "Demonstrate operator authorization and execution of an approved remediation task.",
-                "architecture_evidence": "Refer to backend/soc/remediation.py and human-in-the-loop governance invariants in AGENTS.md.",
+                "architecture_evidence": "Refer to backend/soc/remediation.py and human-in-the-loop governance invariants in README.md.",
             },
             {
                 "step": 15,
@@ -1141,7 +1141,7 @@ def register_soc_api(
                 "description": "Review the proposed remediation task registry with before-and-after configuration diffs requiring operator authorization.",
                 "evaluator_question": "Why must automated cloud remediation require human approval rather than firing fully autonomously?",
                 "demonstration_action": "Navigate to #remediation, inspect a pending task (e.g. REM-0001), and review the side-by-side policy diff.",
-                "architecture_evidence": "Refer to backend/soc/remediation.py and human-in-the-loop governance invariants in AGENTS.md.",
+                "architecture_evidence": "Refer to backend/soc/remediation.py and human-in-the-loop governance invariants in README.md.",
             },
             {
                 "step": 17,

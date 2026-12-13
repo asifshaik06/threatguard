@@ -10,7 +10,6 @@ This guide explains the complete folder structure, source files, classes, functi
 c:\cloudguardian/
 |-- app.py                          # Main Flask application, cloud rules, simulated attacks, startup
 |-- requirements.txt                # Pinned Python dependencies (Flask, boto3, moto, scikit-learn, networkx, pytest)
-|-- AGENTS.md                       # Repository conventions, safety invariants, and verification rules
 |-- cg_audit.db                     # Local SQLite database (hash-chained audit ledger + FinOps cost reports)
 |-- models/
 |   `-- baseline_v1.joblib          # Trained ML model bundle (StandardScaler + IsolationForest + LOF + OneClassSVM)

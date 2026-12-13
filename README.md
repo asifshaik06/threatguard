@@ -189,7 +189,6 @@ In parallel with security detection, the **Cost Intelligence & FinOps Pipeline**
 cloudguardian/                  # Local repository root (ThreatGuard application)
 |-- app.py                      # Flask entry point, rule registry R, and background workers
 |-- requirements.txt            # Pinned Python dependencies
-|-- AGENTS.md                   # Operational guidelines and safety invariants
 |-- .env.example                # Environment configuration template
 |-- .pre-commit-config.yaml     # Pre-commit Gitleaks secret scanning hook
 |-- backend/                    # Core backend service modules
