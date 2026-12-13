@@ -1,17 +1,36 @@
-"""REST API Endpoints for ThreatGuard SOC Operations.
-
-Provides endpoints for:
-- Alerts Management (/api/alerts)
-- Incidents Management (/api/incidents)
-- Remediation Management with Independent Verification (/api/remediations)
-- Architecture & Evaluation Documentation (/api/architecture)
-- Guided Demonstration Mode (/api/demo)
 """
+File: backend/soc/api.py
+
+Purpose:
+Registers Flask REST API endpoints for ThreatGuard's SOC Operations (Alerts, Incidents,
+and Human-Approved Remediations) plus Architecture and Guided Viva documentation.
+
+Why this file is used:
+Connects the frontend `#alerts`, `#incidents`, `#remediation`, `#architecture`, and
+`#demo` views to `SOCStore`, enforcing authentication on mutating actions and
+independent verification after every remediation execution.
+
+Project module:
+Backend SOC Operations Layer (`backend.soc`)
+
+Interactions with other modules:
+- `app.py`: Calls `register_soc_api(app, soc_store, R)`.
+- `backend/soc/store.py` & `backend/soc/models.py`: Executes alert, incident, and remediation workflows.
+- `backend/scenarios/remediation.py`: Executes/verifies remediation tasks tied to lab `run_id`s.
+- `backend/cost/remediation.py`: Executes/verifies FinOps remediation tasks (`FIN-*`).
+- `backend/security.py`: Protects mutating endpoints with `@require_auth`.
+"""
+
+# Standard library imports for logging, timestamps, and typing annotations.
 import logging
 import time
 from typing import Any, Dict, Optional
+
+# Third-party Flask import for route registration, request parsing, and JSON responses.
 from flask import Flask, jsonify, request
 
+# Internal ThreatGuard auth guard and SOC data models/store.
+from backend.security import require_auth
 from backend.soc.models import (
     AlertSeverity,
     AlertStatus,
@@ -21,7 +40,6 @@ from backend.soc.models import (
     VerificationState,
 )
 from backend.soc.store import SOCStore, soc_store
-from backend.security import require_auth
 
 logger = logging.getLogger("threatguard.soc.api")
 

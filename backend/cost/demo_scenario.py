@@ -1,13 +1,30 @@
-"""Optional Operator-Controlled FinOps Demonstration Scenario for Moto.
-
-Provisions a deterministic, idempotent set of realistic billable resources
-(EC2 instances, attached & unattached EBS volumes, and populated S3 buckets)
-tagged with ThreatGuardScenario=finops-demo, reusing existing IAM and CloudTrail
-identities without altering default safe_setup() behavior or unrelated resources.
 """
+File: backend/cost/demo_scenario.py
+
+Purpose:
+Provisions, inspects, and cleanly resets an optional FinOps demonstration scenario
+(`ThreatGuardScenario=finops-demo`) inside the local Moto simulator.
+
+Why this file is used:
+Default `safe_setup()` only creates minimal security resources (1 bucket, 1 trail,
+1 SG, 1 IAM user) with $0 observed S3 storage. This module lets an operator load
+realistic billable resources (running `t3.large`, stopped `m5.large`, unattached
+80 GB EBS volume, versioned S3 buckets with MB-scale objects) on demand for FinOps demos.
+
+Project module:
+Backend Cost Intelligence & FinOps Layer (`backend.cost`)
+
+Interactions with other modules:
+- `backend/aws_guard.py`: Uses `get_aws_client`, `is_live_aws`, and `is_simulator_available`.
+- `backend/cost/api.py`: Exposes `/api/cost/demo-scenario`, `/load`, and `/reset`.
+- `backend/state.py`: Logs load/reset events to the hash-chained audit trail.
+"""
+
+# Standard library imports for logging and typing annotations.
 import logging
 from typing import Any, Dict, List, Optional
 
+# Internal ThreatGuard AWS safety guard helpers.
 from backend.aws_guard import get_aws_client, is_live_aws, is_simulator_available
 
 logger = logging.getLogger("threatguard.cost.demo_scenario")

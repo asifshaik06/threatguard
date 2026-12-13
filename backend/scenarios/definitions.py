@@ -1,14 +1,28 @@
-"""Predefined Scenario Catalog for ThreatGuard IAM Attack Simulation Lab.
-
-Implements all 12 comprehensive cloud attack scenarios spanning:
-1. IAM Privilege Escalation (Excessive IAM, Risky Trust, PassRole+Compute, Policy Versioning)
-2. Cloud Resource Exposure (Public S3, Wildcard S3, Unrestricted KMS, EC2 SSH Ingress)
-3. Identity & Lateral Movement (Compromised Dev, Role Chaining, CreateAccessKey, CloudTrail Tampering)
-
-All scenarios run in isolated in-memory Moto simulation state.
 """
+File: backend/scenarios/definitions.py
+
+Purpose:
+Defines the 12 predefined cloud attack scenarios across IAM Privilege Escalation,
+Cloud Resource Exposure, and Identity & Lateral Movement.
+
+Why this file is used:
+Provides ready-to-run, deterministic security scenarios for the Simulation Lab (`#lab`)
+so students and evaluators can launch, inspect, remediate, and verify real AWS attack
+patterns in isolated memory without modifying external AWS accounts.
+
+Project module:
+Backend Attack Simulation Lab Layer (`backend.scenarios`)
+
+Interactions with other modules:
+- `backend/scenarios/models.py`: Uses `ScenarioDefinition`, `IdentitySpec`, `PolicySpec`,
+  `ResourceSpec`, `RelationshipSpec`, `ScenarioCategory`, and `ScenarioDifficulty`.
+- `backend/scenarios/api.py`: Calls `get_scenario_by_id` and `list_scenario_summaries`.
+"""
+
+# Standard library typing annotations for scenario registry collections.
 from typing import Any, Dict, List, Optional
 
+# Internal ThreatGuard scenario schema definitions.
 from backend.scenarios.models import (
     IdentitySpec,
     PolicySpec,

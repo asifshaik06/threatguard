@@ -1,14 +1,33 @@
-"""Text-Based AWS Cost Optimization Report Generator & History Manager.
-
-Generates comprehensive, readable 11-section FinOps reports dynamically from
-live inventory, pricing catalog, cost estimation, optimization findings, and
-actual SOCStore remediation records. Persists immutable report snapshots in
-ThreatGuard's existing SQLite StateStore without exposing filesystem paths.
 """
+File: backend/cost/reports.py
+
+Purpose:
+Orchestrates the end-to-end Cost Intelligence pipeline and generates structured,
+11-section Cost Optimization Reports with SQLite persistence.
+
+Why this file is used:
+Combines resource inventory, cost estimation, optimization findings, and verified
+SOC remediation savings into one unified report JSON + human-readable narrative
+text, storing immutable snapshots in `StateStore` for historical comparison.
+
+Project module:
+Backend Cost Intelligence & FinOps Layer (`backend.cost`)
+
+Interactions with other modules:
+- `backend/cost/inventory.py`: Stage 1 — Collect Moto/AWS resource inventory.
+- `backend/cost/estimator.py`: Stage 2 — Calculate monthly/annual resource costs.
+- `backend/cost/optimizer.py`: Stage 3 — Identify confirmed/inferred optimization findings.
+- `backend/cost/remediation.py`: Stage 4 — Summarize realized verified savings from SOCStore.
+- `backend/state.py`: Persists reports via `save_cost_report` and logs audit entries.
+- `backend/cost/api.py`: Calls `build_cost_intelligence_snapshot` and `generate_cost_report`.
+"""
+
+# Standard library imports for UTC timestamps, typing, and unique report IDs.
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 import uuid
 
+# Internal ThreatGuard FinOps pipeline modules.
 from backend.cost.estimator import estimate_infrastructure_costs
 from backend.cost.inventory import collect_resource_inventory
 from backend.cost.optimizer import analyze_cost_optimizations

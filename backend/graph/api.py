@@ -1,18 +1,37 @@
-"""Graph REST API endpoints for ThreatGuard.
-
-Provides:
-- GET /api/graph: Force-directed capability graph in ECharts format.
-- GET /api/graph/paths/<principal_id>: Discovered privilege escalation paths.
-- GET /api/graph/blast-radius/<target_id>: Dynamic blast-radius assessment.
-- GET /api/graph/stats: Graph entity and topology metrics.
 """
+File: backend/graph/api.py
+
+Purpose:
+Registers Flask REST API routes for the NetworkX IAM Capability Graph, privilege
+escalation pathfinding, and transitive blast-radius calculation.
+
+Why this file is used:
+Separates HTTP routing and parameter normalization from the core graph algorithms so
+the frontend IAM Attack Graph view (`#graph`) can query topology, highlight attack
+paths, and inspect blast radius cleanly via JSON endpoints.
+
+Project module:
+Backend IAM Capability Graph Layer (`backend.graph`)
+
+Interactions with other modules:
+- `app.py`: Calls `register_graph_api(app, iam_graph, clients)`.
+- `backend/graph/iam_graph.py`: Serializes the graph to ECharts format and refreshes from AWS/Moto.
+- `backend/graph/escalation.py`: Runs `find_escalation_paths` and `find_all_escalation_paths`.
+- `backend/graph/blast_radius.py`: Runs `calculate_blast_radius`.
+- `static/views.js` & `static/charts.js`: Consume `/api/graph`, `/api/graph/all-paths`, and `/api/graph/blast-radius/<target>`.
+"""
+
+# Standard library imports for logging and static type hints.
 import logging
 from typing import Any, Dict, Optional
+
+# Third-party Flask imports for HTTP route definitions and query parameter parsing.
 from flask import Flask, jsonify, request
 
-from backend.graph.iam_graph import IAMCapabilityGraph, NodeType
-from backend.graph.escalation import find_escalation_paths, find_all_escalation_paths
+# Internal ThreatGuard graph intelligence modules.
 from backend.graph.blast_radius import calculate_blast_radius
+from backend.graph.escalation import find_all_escalation_paths, find_escalation_paths
+from backend.graph.iam_graph import IAMCapabilityGraph, NodeType
 
 logger = logging.getLogger("threatguard.graph.api")
 
@@ -22,8 +41,14 @@ def register_graph_api(
     iam_graph: IAMCapabilityGraph,
     clients: Optional[Dict[str, Any]] = None,
 ) -> None:
-    """Register all graph, attack-path, and blast-radius API routes."""
+    """
+    Register all IAM capability graph, attack-path, and blast-radius REST endpoints.
 
+    Args:
+        app: Active Flask application instance.
+        iam_graph: Shared `IAMCapabilityGraph` instance built at startup.
+        clients: Optional dictionary of boto3 clients (`iam`, `s3`, `ec2`) for `?refresh=1`.
+    """
     cli = clients or {}
     iam_client = cli.get("iam")
     s3_client = cli.get("s3")
@@ -31,7 +56,7 @@ def register_graph_api(
 
     @app.get("/api/graph")
     def get_graph() -> Any:
-        """Return the current IAM capability graph formatted for ECharts."""
+        """Return the IAM capability graph serialized for Apache ECharts force layout."""
         refresh = request.args.get("refresh", "0") == "1"
         if refresh:
             try:
@@ -44,17 +69,19 @@ def register_graph_api(
             except Exception as exc:
                 logger.warning("Error refreshing graph from AWS clients: %s", exc)
 
-        # Optional attack-path highlighting
+        # Optional comma-separated node IDs to highlight an attack path in red.
         hl = request.args.get("highlight", "")
-        highlight_path = [n.strip() for n in hl.split(",") if n.strip()] if hl else None
+        highlight_path = (
+            [n.strip() for n in hl.split(",") if n.strip()] if hl else None
+        )
 
         data = iam_graph.export_echarts(highlight_path=highlight_path)
         return jsonify(data)
 
     @app.get("/api/graph/paths/<path:principal_id>")
     def get_paths(principal_id: str) -> Any:
-        """Find attack and escalation paths originating from a principal."""
-        # Normalize principal ID (e.g. 'intern-dev' -> 'user/intern-dev')
+        """Find multi-hop privilege escalation paths originating from `principal_id`."""
+        # Normalize short principal names (e.g. 'intern-dev' -> 'user/intern-dev').
         p_id = principal_id
         if not iam_graph.graph.has_node(p_id):
             if iam_graph.graph.has_node(f"user/{p_id}"):
@@ -82,7 +109,7 @@ def register_graph_api(
 
     @app.get("/api/graph/all-paths")
     def get_all_paths() -> Any:
-        """Return all discovered privilege escalation paths for all principals."""
+        """Discover all privilege escalation paths across every IAM User and Role node."""
         cutoff = int(request.args.get("cutoff", 4))
         all_paths = find_all_escalation_paths(iam_graph, cutoff=cutoff)
         total = sum(len(v) for v in all_paths.values())
@@ -90,8 +117,8 @@ def register_graph_api(
 
     @app.get("/api/graph/blast-radius/<path:target_id>")
     def get_blast_radius(target_id: str) -> Any:
-        """Compute the lateral movement and blast radius of a compromised entity."""
-        # Normalize target ID
+        """Compute transitive lateral movement and blast radius for a compromised entity."""
+        # Normalize short node IDs against known graph node prefixes.
         t_id = target_id
         if not iam_graph.graph.has_node(t_id):
             for prefix in ("user/", "role/", "s3/", "ec2/"):
@@ -104,19 +131,29 @@ def register_graph_api(
 
     @app.get("/api/graph/stats")
     def get_stats() -> Any:
-        """Summary statistics of graph entities and high-privilege concentrations."""
+        """Return node, edge, admin-role, and sensitive-asset counts for the graph."""
         g = iam_graph.graph
         total_nodes = g.number_of_nodes()
         total_edges = g.number_of_edges()
 
-        users = sum(1 for _, d in g.nodes(data=True) if d.get("category") == NodeType.USER)
-        roles = sum(1 for _, d in g.nodes(data=True) if d.get("category") == NodeType.ROLE)
-        admin_roles = sum(1 for _, d in g.nodes(data=True) if d.get("is_admin"))
-        s3_buckets = sum(1 for _, d in g.nodes(data=True) if d.get("category") == NodeType.S3)
-        sensitive_s3 = sum(
-            1 for _, d in g.nodes(data=True) if d.get("category") == NodeType.S3 and d.get("is_sensitive")
+        users = sum(
+            1 for _, d in g.nodes(data=True) if d.get("category") == NodeType.USER
         )
-        ec2_instances = sum(1 for _, d in g.nodes(data=True) if d.get("category") == NodeType.EC2)
+        roles = sum(
+            1 for _, d in g.nodes(data=True) if d.get("category") == NodeType.ROLE
+        )
+        admin_roles = sum(1 for _, d in g.nodes(data=True) if d.get("is_admin"))
+        s3_buckets = sum(
+            1 for _, d in g.nodes(data=True) if d.get("category") == NodeType.S3
+        )
+        sensitive_s3 = sum(
+            1
+            for _, d in g.nodes(data=True)
+            if d.get("category") == NodeType.S3 and d.get("is_sensitive")
+        )
+        ec2_instances = sum(
+            1 for _, d in g.nodes(data=True) if d.get("category") == NodeType.EC2
+        )
 
         return jsonify(
             total_nodes=total_nodes,

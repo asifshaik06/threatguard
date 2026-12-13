@@ -1,13 +1,29 @@
-"""AWS Cost Estimation Engine for ThreatGuard.
-
-Calculates assumption-transparent monthly and annual AWS cost estimates from
-collected Moto/AWS resource inventory and a decoupled PricingCatalog.
-
-Separates observed resource properties from estimated usage and enforces explicit
-status labeling without silently converting missing pricing into zero-cost figures.
 """
+File: backend/cost/estimator.py
+
+Purpose:
+Computes assumption-transparent monthly and annual AWS infrastructure cost estimates
+from collected resource inventory and `PricingCatalog`.
+
+Why this file is used:
+Separates observed cloud properties (instance type, provisioned GB, S3 byte size)
+from assumed usage (default 730 operating hours/month for running EC2) and marks
+missing pricing explicitly as `"Pricing unavailable"` rather than hiding it as $0.00.
+
+Project module:
+Backend Cost Intelligence & FinOps Layer (`backend.cost`)
+
+Interactions with other modules:
+- `backend/cost/pricing.py`: Uses `PricingCatalog` and `load_pricing_catalog`.
+- `backend/cost/inventory.py`: Consumes the normalized inventory snapshot dictionary.
+- `backend/cost/optimizer.py`: Supplies estimated resource rows for savings calculation.
+- `backend/cost/reports.py`: Calls `estimate_infrastructure_costs` in Stage 2 of FinOps reporting.
+"""
+
+# Standard library typing annotations.
 from typing import Any, Dict, List, Optional
 
+# Internal ThreatGuard pricing catalog loader.
 from backend.cost.pricing import PricingCatalog, load_pricing_catalog
 
 BYTES_PER_GB = 1024 ** 3

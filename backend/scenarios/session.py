@@ -1,15 +1,34 @@
-"""Scenario Session Manager for ThreatGuard IAM Attack Simulation Lab.
-
-Manages isolated scenario execution runs, runtime state tracking,
-dynamic graph instantiation, path evaluation, and independent verification.
-All executions run in memory/isolated Moto simulation without affecting other runs.
 """
+File: backend/scenarios/session.py
+
+Purpose:
+Manages isolated attack-simulation runs (`ScenarioRun`) and their dedicated
+`IAMCapabilityGraph` instances in memory with thread-safe synchronization.
+
+Why this file is used:
+Launching or remediating a simulation scenario must never corrupt ThreatGuard's
+main live/Moto IAM graph or interfere with other concurrent runs. Each run gets
+its own independent graph instance, pathfinding pass, blast-radius report, and
+reset capability.
+
+Project module:
+Backend Attack Simulation Lab Layer (`backend.scenarios`)
+
+Interactions with other modules:
+- `app.py`: Passes the singleton `scenario_session_manager` to `register_scenarios_api`.
+- `backend/scenarios/api.py`: Calls `create_run`, `get_run`, `get_graph`, `analyze_run`, and `reset_run`.
+- `backend/scenarios/remediation.py`: Mutates a run's isolated graph and invokes `analyze_run`.
+- `backend/graph/*`: Uses `IAMCapabilityGraph`, `find_escalation_paths`, `calculate_blast_radius`, and `PolicyEvaluator`.
+"""
+
+# Standard library imports for logging, reentrant thread safety, timestamps, typing, and UUIDs.
 import logging
 import threading
 import time
 import uuid
 from typing import Any, Dict, List, Optional, Tuple
 
+# Internal ThreatGuard graph engine and scenario Pydantic models.
 from backend.graph.blast_radius import calculate_blast_radius
 from backend.graph.escalation import find_escalation_paths
 from backend.graph.iam_graph import EdgeType, IAMCapabilityGraph, NodeType
@@ -25,26 +44,33 @@ logger = logging.getLogger("threatguard.scenarios.session")
 
 
 class ScenarioSessionManager:
-    """Thread-safe manager for isolated attack scenario runs."""
+    """Thread-safe registry managing isolated scenario execution runs and graphs."""
 
     def __init__(self) -> None:
+        """Initialize run and graph dictionaries protected by a reentrant lock."""
         self._runs: Dict[str, ScenarioRun] = {}
         self._graphs: Dict[str, IAMCapabilityGraph] = {}
         self._lock = threading.RLock()
 
     def create_run(self, definition: ScenarioDefinition) -> ScenarioRun:
-        """Instantiate an isolated execution run for a scenario definition."""
+        """
+        Create a new isolated scenario run, build its graph, and perform initial analysis.
+
+        Args:
+            definition: Predefined or custom `ScenarioDefinition` blueprint.
+
+        Returns:
+            Analyzed `ScenarioRun` instance with `paths`, `blast_radius`, and `findings`.
+        """
         with self._lock:
             run_id = f"run-{definition.id}-{uuid.uuid4().hex[:8]}"
 
-            # 1. Create isolated graph instance
+            # 1. Build an isolated IAMCapabilityGraph from the scenario blueprint.
             graph = IAMCapabilityGraph()
             self._populate_graph_from_definition(graph, definition)
 
-            # 2. Track in registry
+            # 2. Register graph and run model under lock.
             self._graphs[run_id] = graph
-
-            # 3. Create initial run model
             run = ScenarioRun(
                 run_id=run_id,
                 scenario_id=definition.id,
@@ -54,21 +80,21 @@ class ScenarioSessionManager:
             )
             self._runs[run_id] = run
 
-            # 4. Perform initial analysis
+            # 3. Execute initial pathfinding, blast-radius, and finding synthesis.
             return self._analyze_run_internal(run_id)
 
     def get_run(self, run_id: str) -> Optional[ScenarioRun]:
-        """Retrieve a scenario run by ID."""
+        """Retrieve a `ScenarioRun` by ID, or None if missing."""
         with self._lock:
             return self._runs.get(run_id)
 
     def get_graph(self, run_id: str) -> Optional[IAMCapabilityGraph]:
-        """Retrieve the isolated IAM capability graph for a run."""
+        """Retrieve the isolated `IAMCapabilityGraph` associated with `run_id`."""
         with self._lock:
             return self._graphs.get(run_id)
 
     def list_runs(self) -> List[Dict[str, Any]]:
-        """List summary of all active scenario runs."""
+        """Return lightweight summary metadata for all active scenario runs."""
         with self._lock:
             return [
                 {
@@ -84,35 +110,36 @@ class ScenarioSessionManager:
                 for r in self._runs.values()
             ]
 
-    def analyze_run(self, run_id: str, context: Optional[Dict[str, Any]] = None) -> ScenarioRun:
-        """Trigger re-analysis of a scenario run's current graph state."""
+    def analyze_run(
+        self,
+        run_id: str,
+        context: Optional[Dict[str, Any]] = None,
+    ) -> ScenarioRun:
+        """Re-analyze a run's current graph state (e.g., after remediation or context change)."""
         with self._lock:
             if run_id not in self._runs:
                 raise ValueError(f"Scenario run '{run_id}' not found.")
             return self._analyze_run_internal(run_id, context=context)
 
     def reset_run(self, run_id: str) -> ScenarioRun:
-        """Reset an isolated scenario run back to its initial definition state."""
+        """Rebuild the run's isolated graph from its original definition and re-analyze."""
         with self._lock:
             run = self._runs.get(run_id)
             if not run:
                 raise ValueError(f"Scenario run '{run_id}' not found.")
 
-            # Rebuild clean isolated graph
             graph = IAMCapabilityGraph()
             self._populate_graph_from_definition(graph, run.definition)
             self._graphs[run_id] = graph
 
-            # Reset run status and metadata
             run.status = RunStatus.RESET
             run.remediation_applied = None
             run.verification_result = None
 
-            # Re-analyze initial state
             return self._analyze_run_internal(run_id)
 
     def delete_run(self, run_id: str) -> bool:
-        """Remove a scenario run and free its isolated graph."""
+        """Delete a scenario run and free its isolated graph from memory."""
         with self._lock:
             run_existed = run_id in self._runs
             self._runs.pop(run_id, None)
@@ -126,16 +153,20 @@ class ScenarioSessionManager:
         graph: IAMCapabilityGraph,
         definition: ScenarioDefinition,
     ) -> None:
-        """Populate an IAMCapabilityGraph with nodes and edges from ScenarioDefinition."""
+        """Translate identities, resources, policies, and relationships into NetworkX nodes/edges."""
         graph.clear()
 
-        # 1. Add identities (Users, Roles, Groups)
+        # 1. Add IAM identities (Users, Roles, Groups).
         for ident in definition.identities:
             evidence = dict(ident.metadata)
             if ident.trust_policy:
-                evidence["trust_policy"] = [s.to_iam_dict() for s in ident.trust_policy]
+                evidence["trust_policy"] = [
+                    s.to_iam_dict() for s in ident.trust_policy
+                ]
             if ident.inline_policies:
-                evidence["inline_policies"] = [p.to_iam_document() for p in ident.inline_policies]
+                evidence["inline_policies"] = [
+                    p.to_iam_document() for p in ident.inline_policies
+                ]
 
             p_type = NodeType.USER
             if ident.type == "role":
@@ -153,7 +184,7 @@ class ScenarioSessionManager:
                 evidence=evidence,
             )
 
-        # 2. Add resources (S3, EC2, KMS)
+        # 2. Add target AWS resources (S3, EC2, KMS).
         for res in definition.resources:
             r_type = NodeType.S3
             if res.type == "ec2":
@@ -163,7 +194,9 @@ class ScenarioSessionManager:
 
             evidence = dict(res.configuration)
             if res.resource_policy:
-                evidence["resource_policy"] = [s.to_iam_dict() for s in res.resource_policy]
+                evidence["resource_policy"] = [
+                    s.to_iam_dict() for s in res.resource_policy
+                ]
 
             graph.add_resource(
                 node_id=res.id,
@@ -174,7 +207,7 @@ class ScenarioSessionManager:
                 evidence=evidence,
             )
 
-        # 3. Add policies
+        # 3. Add IAM policies.
         for pol in definition.policies:
             graph.add_policy(
                 node_id=pol.id,
@@ -184,7 +217,7 @@ class ScenarioSessionManager:
                 evidence={"is_managed": pol.is_managed},
             )
 
-        # 4. Add relationships
+        # 4. Add directed capability and trust relationships.
         for rel in definition.relationships:
             graph.add_relationship(
                 source_id=rel.source_id,
@@ -199,28 +232,31 @@ class ScenarioSessionManager:
         run_id: str,
         context: Optional[Dict[str, Any]] = None,
     ) -> ScenarioRun:
-        """Internal helper to analyze paths, blast radius, and findings."""
+        """Run pathfinding, PolicyEvaluator classification, blast radius, and finding synthesis."""
         from backend.graph.policy_evaluator import PolicyEvaluator
 
         run = self._runs[run_id]
         graph = self._graphs[run_id]
         ctx = context or {}
 
-        # 1. Discover attack paths from all non-admin identities
+        # 1. Discover attack paths originating from all non-admin identities.
         discovered_paths: List[Dict[str, Any]] = []
         g = graph.graph
 
-        # Collect source candidate identities
         source_candidates = [
-            n for n, d in g.nodes(data=True)
-            if d.get("category") in (NodeType.USER, NodeType.ROLE) and not d.get("is_admin", False)
+            n
+            for n, d in g.nodes(data=True)
+            if d.get("category") in (NodeType.USER, NodeType.ROLE)
+            and not d.get("is_admin", False)
         ]
 
         for src in source_candidates:
             paths = find_escalation_paths(graph, source_id=src, cutoff=5)
             for p in paths:
                 nodes = p.get("nodes", [])
-                classification, reason, hop_evals = PolicyEvaluator.classify_path(graph, nodes, ctx)
+                classification, reason, hop_evals = PolicyEvaluator.classify_path(
+                    graph, nodes, ctx
+                )
                 p["source_id"] = p.get("source", src)
                 p["target_id"] = p.get("target", nodes[-1] if nodes else "")
                 p["classification"] = classification.value
@@ -228,7 +264,7 @@ class ScenarioSessionManager:
                 p["hop_evaluations"] = hop_evals
                 discovered_paths.append(p)
 
-        # Deduplicate paths by node sequence
+        # Deduplicate paths that share the exact same node sequence.
         seen_seqs = set()
         unique_paths = []
         for p in discovered_paths:
@@ -237,13 +273,17 @@ class ScenarioSessionManager:
                 seen_seqs.add(seq_key)
                 unique_paths.append(p)
 
-        # Sort paths: Confirmed first, then highest risk score
         def path_sort_key(p: Dict[str, Any]) -> Tuple[int, float]:
             cls_order = {
-                "CONFIRMED": 0, "Confirmed": 0,
-                "POTENTIAL": 1, "Potential": 1,
-                "UNVERIFIED": 2, "Unverified": 2,
-                "BLOCKED": 3, "THEORETICAL": 3, "Theoretical": 3,
+                "CONFIRMED": 0,
+                "Confirmed": 0,
+                "POTENTIAL": 1,
+                "Potential": 1,
+                "UNVERIFIED": 2,
+                "Unverified": 2,
+                "BLOCKED": 3,
+                "THEORETICAL": 3,
+                "Theoretical": 3,
             }
             cls_rank = cls_order.get(str(p.get("classification", "BLOCKED")), 4)
             return (cls_rank, -p.get("risk_score", 0))
@@ -251,7 +291,7 @@ class ScenarioSessionManager:
         unique_paths.sort(key=path_sort_key)
         run.paths = unique_paths
 
-        # 2. Calculate primary blast radius
+        # 2. Compute transitive blast radius for the primary non-admin identity.
         primary_source = source_candidates[0] if source_candidates else None
         if primary_source:
             br_report = calculate_blast_radius(graph, primary_source)
@@ -259,7 +299,7 @@ class ScenarioSessionManager:
         else:
             run.blast_radius = {}
 
-        # 3. Dynamically derive findings
+        # 3. Synthesize evidence-backed findings from unblocked paths and public resources.
         findings: List[ScenarioFinding] = []
         finding_idx = 1
 
@@ -273,7 +313,11 @@ class ScenarioSessionManager:
             is_sens = p.get("reaches_sensitive_data", False)
             cls_val = p.get("classification", "")
 
-            title = f"{cls_val} Privilege Escalation: {src} -> {tgt}" if is_admin else f"{cls_val} Asset Access: {src} -> {tgt}"
+            title = (
+                f"{cls_val} Privilege Escalation: {src} -> {tgt}"
+                if is_admin
+                else f"{cls_val} Asset Access: {src} -> {tgt}"
+            )
             severity = "Critical" if is_admin else ("High" if is_sens else "Medium")
 
             findings.append(
@@ -282,9 +326,13 @@ class ScenarioSessionManager:
                     title=title,
                     severity=severity,
                     category=run.definition.category.value,
-                    description=p.get("narrative", f"Discovered attack path with {p.get('hop_count', 0)} hops."),
+                    description=p.get(
+                        "narrative",
+                        f"Discovered attack path with {p.get('hop_count', 0)} hops.",
+                    ),
                     remediation_advice=(
-                        f"Restrict IAM permissions or trust policies between {src} and {tgt} to eliminate this vector."
+                        f"Restrict IAM permissions or trust policies between {src} and {tgt} "
+                        "to eliminate this vector."
                     ),
                     affected_resources=[src, tgt],
                     attack_path_id=f"{src}->{tgt}",
@@ -293,7 +341,7 @@ class ScenarioSessionManager:
             )
             finding_idx += 1
 
-        # Check for exposed sensitive or public resources directly
+        # Flag resources configured with direct public access/exposure.
         for n, d in g.nodes(data=True):
             ev = d.get("evidence", {})
             if ev.get("public_access", False) or ev.get("public_exposure", False):
@@ -303,8 +351,13 @@ class ScenarioSessionManager:
                         title=f"Public Resource Exposure: {d.get('name', n)}",
                         severity="Critical",
                         category="Resource Exposure",
-                        description=f"Resource {n} is configured with public access, exposing data to unauthenticated callers.",
-                        remediation_advice="Enable S3 Public Access Block and revoke unrestricted bucket policies.",
+                        description=(
+                            f"Resource {n} is configured with public access, exposing data "
+                            "to unauthenticated callers."
+                        ),
+                        remediation_advice=(
+                            "Enable S3 Public Access Block and revoke unrestricted bucket policies."
+                        ),
                         affected_resources=[n],
                         mitre_attack="T1530",
                     )
@@ -318,5 +371,5 @@ class ScenarioSessionManager:
         return run
 
 
-# Global singleton instance for the platform
+# Global singleton instance shared across the Flask server.
 scenario_session_manager = ScenarioSessionManager()

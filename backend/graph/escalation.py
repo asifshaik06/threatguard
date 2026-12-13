@@ -1,18 +1,39 @@
-"""Privilege Escalation Pathfinding Engine for ThreatGuard.
-
-Analyzes the IAM capability graph to discover privilege escalation vectors,
-role-assumption chains, and direct paths to administrative control or sensitive assets.
-Implements detection for classic AWS privilege escalation primitives (MITRE ATT&CK T1548.005, T1098, T1078.004).
 """
+File: backend/graph/escalation.py
+
+Purpose:
+Discovers multi-hop IAM privilege escalation and sensitive-data access paths using
+NetworkX simple-path enumeration and deterministic policy classification.
+
+Why this file is used:
+Flat IAM policy checks miss chained escalation attacks (e.g., `intern-dev -> dev-role
+-> cicd-deployer -> admin-role -> student-records-demo`). This module finds every
+simple directed path up to a hop cutoff, scores its risk, generates a step-by-step
+plain-English narrative, and classifies it as CONFIRMED, POTENTIAL, or BLOCKED.
+
+Project module:
+Backend IAM Capability Graph Layer (`backend.graph`)
+
+Interactions with other modules:
+- `backend/graph/iam_graph.py`: Provides the directed graph (`IAMCapabilityGraph`), `NodeType`, and `EdgeType`.
+- `backend/graph/policy_evaluator.py`: Calls `PolicyEvaluator.classify_path` on each candidate path.
+- `backend/graph/api.py`: Exposes `/api/graph/paths/<principal_id>` and `/api/graph/all-paths`.
+- `backend/scenarios/session.py`: Calls `find_escalation_paths` when analyzing isolated lab scenarios.
+"""
+
+# Standard library imports for logging and typing annotations.
 import logging
 from typing import Any, Dict, List, Optional, Set, Union
+
+# Third-party NetworkX import for bounded simple-path traversal (`nx.all_simple_paths`).
 import networkx as nx
 
-from backend.graph.iam_graph import IAMCapabilityGraph, NodeType, EdgeType
+# Internal ThreatGuard IAM graph definitions.
+from backend.graph.iam_graph import EdgeType, IAMCapabilityGraph, NodeType
 
 logger = logging.getLogger("threatguard.graph.escalation")
 
-# MITRE ATT&CK Mapping for privilege escalation primitives
+# Mapping from graph edge relationship types to MITRE ATT&CK Cloud Matrix techniques.
 ESCALATION_MITRE: Dict[str, Dict[str, str]] = {
     "AssumesRole": {
         "id": "T1078.004",
@@ -24,7 +45,10 @@ ESCALATION_MITRE: Dict[str, Dict[str, str]] = {
         "id": "T1548.005",
         "name": "Abuse Elevation Control Mechanism: Temporary Elevated Cloud Privileges",
         "tactic": "Privilege Escalation",
-        "description": "Principal passes an elevated role to a compute resource (EC2, Lambda) to execute code with that role's permissions.",
+        "description": (
+            "Principal passes an elevated role to a compute resource (EC2, Lambda) "
+            "to execute code with that role's permissions."
+        ),
     },
     "CanEscalateTo": {
         "id": "T1098",
@@ -42,7 +66,7 @@ ESCALATION_MITRE: Dict[str, Dict[str, str]] = {
 
 
 class AttackPath:
-    """Represents a discovered multi-hop attack or privilege escalation path."""
+    """Represents a discovered multi-hop privilege escalation or data-access path."""
 
     def __init__(
         self,
@@ -56,6 +80,20 @@ class AttackPath:
         classification_reason: Optional[str] = None,
         hop_evaluations: Optional[List[Dict[str, Any]]] = None,
     ) -> None:
+        """
+        Store path nodes, edges, impact flags, and PolicyEvaluator classification results.
+
+        Args:
+            source_id: Starting IAM principal node ID.
+            target_id: Ending admin role or sensitive resource node ID.
+            nodes: Ordered list of node IDs from source to target.
+            edges: Ordered list of edge attribute dicts along the path.
+            is_admin_escalation: True if any node on the path has `is_admin=True`.
+            reaches_sensitive_data: True if any node on the path has `is_sensitive=True`.
+            classification: `PathClassification` (CONFIRMED, POTENTIAL, BLOCKED, UNVERIFIED).
+            classification_reason: Plain-English explanation of the path classification.
+            hop_evaluations: Per-hop verification records from `PolicyEvaluator`.
+        """
         self.source_id = source_id
         self.target_id = target_id
         self.nodes = nodes
@@ -64,39 +102,59 @@ class AttackPath:
         self.reaches_sensitive_data = reaches_sensitive_data
         self.hop_count = max(0, len(nodes) - 1)
         self.classification = classification or "CONFIRMED"
-        self.classification_reason = classification_reason or "All path transitions verified."
+        self.classification_reason = (
+            classification_reason or "All path transitions verified."
+        )
         self.hop_evaluations = hop_evaluations or []
 
     def to_dict(self) -> Dict[str, Any]:
-        """Convert attack path to dictionary for API serialization and dashboard display."""
-        # Calculate risk score (0-100) based on severity and hop count
-        # Shorter paths to admin/sensitive data are higher risk
-        base_points = 90 if self.is_admin_escalation else (75 if self.reaches_sensitive_data else 50)
+        """
+        Serialize this attack path into a JSON-ready dictionary for APIs and the UI.
+
+        Why risk_score decreases with hop_count:
+        Shorter attack paths require fewer steps and fewer assumptions, so they carry
+        higher immediate exploitation risk (base 90 for admin, 75 for sensitive data,
+        minus 4 points per hop).
+        """
+        base_points = (
+            90
+            if self.is_admin_escalation
+            else (75 if self.reaches_sensitive_data else 50)
+        )
         hop_penalty = min(20, self.hop_count * 4)
         risk_score = max(10, base_points - hop_penalty)
 
-        cls_val = self.classification.value if hasattr(self.classification, "value") else str(self.classification)
+        cls_val = (
+            self.classification.value
+            if hasattr(self.classification, "value")
+            else str(self.classification)
+        )
 
         steps = []
         for i, edge in enumerate(self.edges):
             u = self.nodes[i]
             v = self.nodes[i + 1]
             rel = edge.get("relationship", "RelatesTo")
-            mitre_info = ESCALATION_MITRE.get(rel, {
-                "id": "T1078",
-                "name": "Valid Accounts",
-                "tactic": "Privilege Escalation",
-                "description": "Lateral or elevated capability transition.",
-            })
-            steps.append({
-                "step": i + 1,
-                "source": u,
-                "target": v,
-                "relationship": rel,
-                "actions": edge.get("actions", []),
-                "evidence": edge.get("evidence", {}),
-                "mitre": mitre_info,
-            })
+            mitre_info = ESCALATION_MITRE.get(
+                rel,
+                {
+                    "id": "T1078",
+                    "name": "Valid Accounts",
+                    "tactic": "Privilege Escalation",
+                    "description": "Lateral or elevated capability transition.",
+                },
+            )
+            steps.append(
+                {
+                    "step": i + 1,
+                    "source": u,
+                    "target": v,
+                    "relationship": rel,
+                    "actions": edge.get("actions", []),
+                    "evidence": edge.get("evidence", {}),
+                    "mitre": mitre_info,
+                }
+            )
 
         return {
             "source": self.source_id,
@@ -109,17 +167,23 @@ class AttackPath:
             "classification_reason": self.classification_reason,
             "hop_evaluations": self.hop_evaluations,
             "risk_score": risk_score,
-            "severity": "Critical" if (self.is_admin_escalation or self.reaches_sensitive_data) else "High",
+            "severity": (
+                "Critical"
+                if (self.is_admin_escalation or self.reaches_sensitive_data)
+                else "High"
+            ),
             "steps": steps,
             "narrative": self.generate_narrative(),
         }
 
     def generate_narrative(self) -> str:
-        """Produce an explainable, plain-English summary of how this escalation path works."""
+        """Build a plain-English step-by-step explanation of how this attack path works."""
         if not self.edges:
             return f"Identity {self.source_id} has direct access."
 
-        parts = [f"Attack Path from {self.source_id} to {self.target_id} ({self.hop_count} hops):"]
+        parts = [
+            f"Attack Path from {self.source_id} to {self.target_id} ({self.hop_count} hops):"
+        ]
         for i, edge in enumerate(self.edges):
             u = self.nodes[i]
             v = self.nodes[i + 1]
@@ -128,22 +192,33 @@ class AttackPath:
             act_str = f" via {', '.join(actions[:3])}" if actions else ""
 
             if rel == EdgeType.ASSUMES_ROLE.value:
-                parts.append(f"  Step {i+1}: {u} assumes role {v}{act_str}.")
+                parts.append(f"  Step {i + 1}: {u} assumes role {v}{act_str}.")
             elif rel == EdgeType.PASS_ROLE.value:
-                parts.append(f"  Step {i+1}: {u} passes role {v} to compute resources to execute with elevated rights.")
+                parts.append(
+                    f"  Step {i + 1}: {u} passes role {v} to compute resources "
+                    "to execute with elevated rights."
+                )
             elif rel == EdgeType.CAN_ESCALATE.value:
-                parts.append(f"  Step {i+1}: {u} escalates privileges to {v}{act_str}.")
+                parts.append(
+                    f"  Step {i + 1}: {u} escalates privileges to {v}{act_str}."
+                )
             elif rel == EdgeType.CAN_ACCESS.value:
-                parts.append(f"  Step {i+1}: {u} accesses target resource {v}{act_str}.")
+                parts.append(
+                    f"  Step {i + 1}: {u} accesses target resource {v}{act_str}."
+                )
             elif rel == EdgeType.HAS_POLICY.value:
-                parts.append(f"  Step {i+1}: {u} possesses attached policy {v}.")
+                parts.append(f"  Step {i + 1}: {u} possesses attached policy {v}.")
             else:
-                parts.append(f"  Step {i+1}: {u} transitions to {v} ({rel}).")
+                parts.append(f"  Step {i + 1}: {u} transitions to {v} ({rel}).")
 
         if self.is_admin_escalation:
-            parts.append("Impact: Grants full administrative control over the cloud environment.")
+            parts.append(
+                "Impact: Grants full administrative control over the cloud environment."
+            )
         elif self.reaches_sensitive_data:
-            parts.append("Impact: Exposes confidential data or audit logs to unauthorized access.")
+            parts.append(
+                "Impact: Exposes confidential data or audit logs to unauthorized access."
+            )
 
         return "\n".join(parts)
 
@@ -155,24 +230,30 @@ def find_escalation_paths(
     target_admin_only: bool = False,
     cutoff: int = 5,
 ) -> List[Dict[str, Any]]:
-    """Discover all reachable attack/escalation paths from a source principal.
+    """
+    Discover and classify all simple directed escalation paths from `source_id`.
+
+    Why `nx.all_simple_paths(..., cutoff=cutoff)` is used:
+    Simple paths never revisit a node (avoiding cycles), and the `cutoff` hop limit
+    prevents combinatorial explosion on large IAM graphs. Each discovered path is then
+    validated by `PolicyEvaluator.classify_path` for explicit Deny, trust, and MFA rules.
 
     Args:
-        graph_engine: IAMCapabilityGraph instance.
-        source_id: Source node identifier (e.g. 'user/intern-dev').
-        target_id: Specific target node identifier. If None, targets all Admin roles and sensitive resources.
-        target_admin_only: If True, only search for paths leading to is_admin=True roles.
-        cutoff: Maximum hops allowed in path search (prevents infinite traversal).
+        graph_engine: `IAMCapabilityGraph` instance.
+        source_id: Starting principal node ID (e.g., `"user/intern-dev"`).
+        target_id: Optional specific target node; if None, targets all admin and sensitive nodes.
+        target_admin_only: If True, restrict targets to nodes with `is_admin=True`.
+        cutoff: Maximum hop depth allowed during traversal.
 
     Returns:
-        List of AttackPath dictionaries sorted by severity and shortest hop count.
+        Sorted list of serialized `AttackPath` dictionaries.
     """
     g = graph_engine.graph
     if not g.has_node(source_id):
         logger.warning("Source node %s not found in graph.", source_id)
         return []
 
-    # Determine targets
+    # Collect target nodes (either explicit target or all admin/sensitive nodes).
     targets: Set[str] = set()
     if target_id:
         if g.has_node(target_id):
@@ -197,10 +278,12 @@ def find_escalation_paths(
 
     for tgt in targets:
         try:
-            # Find all simple directed paths up to cutoff
-            paths = list(nx.all_simple_paths(g, source=source_id, target=tgt, cutoff=cutoff))
+            # Enumerate all cycle-free directed paths up to `cutoff` hops.
+            paths = list(
+                nx.all_simple_paths(g, source=source_id, target=tgt, cutoff=cutoff)
+            )
             for p in paths:
-                # Collect edge metadata along path
+                # Collect edge metadata along the hop sequence.
                 edge_metadata: List[Dict[str, Any]] = []
                 for i in range(len(p) - 1):
                     u = p[i]
@@ -216,7 +299,7 @@ def find_escalation_paths(
                     g.nodes[node].get("is_sensitive", False) for node in p
                 )
 
-                # Deterministic Policy & Condition Evaluation
+                # Deterministic IAM Policy & Condition Evaluation.
                 p_cls, p_reason, p_hops = PolicyEvaluator.classify_path(graph_engine, p)
 
                 attack_path = AttackPath(
@@ -235,7 +318,7 @@ def find_escalation_paths(
         except (nx.NetworkXNoPath, nx.NodeNotFound):
             continue
 
-    # Sort paths: confirmed first, then potential, then blocked; admin escalations first, then sensitive data, then shortest hops
+    # Sort paths: CONFIRMED first, then POTENTIAL, UNVERIFIED, BLOCKED; then admin, sensitive, shortest hops.
     cls_priority = {
         "CONFIRMED": 0,
         "POTENTIAL": 1,
@@ -245,7 +328,10 @@ def find_escalation_paths(
     }
     discovered_paths.sort(
         key=lambda ap: (
-            cls_priority.get(str(ap.classification).upper().replace("PATHCLASSIFICATION.", ""), 4),
+            cls_priority.get(
+                str(ap.classification).upper().replace("PATHCLASSIFICATION.", ""),
+                4,
+            ),
             0 if ap.is_admin_escalation else 1,
             0 if ap.reaches_sensitive_data else 1,
             ap.hop_count,
@@ -259,10 +345,15 @@ def find_all_escalation_paths(
     graph_engine: IAMCapabilityGraph,
     cutoff: int = 5,
 ) -> Dict[str, List[Dict[str, Any]]]:
-    """Scan all IAM User and Role nodes in the graph for potential privilege escalations.
+    """
+    Scan every IAM User and Role node in the graph for privilege escalation paths.
+
+    Args:
+        graph_engine: `IAMCapabilityGraph` instance.
+        cutoff: Maximum hop count per path.
 
     Returns:
-        Mapping of {principal_id: [AttackPath dict, ...]}
+        Dictionary mapping `{principal_id: [AttackPath dict, ...]}` for principals with paths.
     """
     results: Dict[str, List[Dict[str, Any]]] = {}
     g = graph_engine.graph

@@ -1,16 +1,36 @@
-"""Scenario Data Model for ThreatGuard IAM Attack Simulation Lab.
-
-Defines declarative Pydantic schemas for predefined scenarios, dynamic custom scenarios,
-IAM statements, identities, resources, findings, and isolated runtime state.
 """
+File: backend/scenarios/models.py
+
+Purpose:
+Defines Pydantic data models and enumerations for the ThreatGuard IAM Attack Simulation Lab.
+
+Why this file is used:
+Both the 12 predefined lab scenarios and user-submitted custom scenarios must follow
+one validated schema so `ScenarioSessionManager`, `PolicyEvaluator`, and the frontend
+builder always agree on identity, policy, resource, finding, and run-state fields.
+
+Project module:
+Backend Attack Simulation Lab Layer (`backend.scenarios`)
+
+Interactions with other modules:
+- `backend/scenarios/definitions.py`: Uses these schemas to declare the 12 predefined scenarios.
+- `backend/scenarios/session.py`: Instantiates `ScenarioRun` and `ScenarioFinding` objects.
+- `backend/scenarios/api.py`: Validates custom scenarios and policy statements via Pydantic.
+- `backend/graph/policy_evaluator.py`: Uses `PathClassification` and `StatementSpec`.
+"""
+
+# Standard library imports for enums, timestamps, and typing annotations.
 from enum import Enum
 import time
 from typing import Any, Dict, List, Literal, Optional
+
+# Third-party Pydantic import for schema validation and JSON serialization.
 from pydantic import BaseModel, Field
 
 
 class ScenarioCategory(str, Enum):
-    """Broad classification of security attack scenarios."""
+    """High-level domain classification for simulation lab scenarios."""
+
     PRIVILEGE_ESCALATION = "Privilege Escalation"
     RESOURCE_EXPOSURE = "Resource Exposure"
     LATERAL_MOVEMENT = "Identity & Lateral Movement"
@@ -18,22 +38,25 @@ class ScenarioCategory(str, Enum):
 
 
 class ScenarioDifficulty(str, Enum):
-    """Complexity level for analyst learning and simulation."""
+    """Difficulty tier displayed in the Simulation Lab catalog."""
+
     BEGINNER = "Beginner"
     INTERMEDIATE = "Intermediate"
     ADVANCED = "Advanced"
 
 
 class PathClassification(str, Enum):
-    """Confidence classification of discovered attack paths."""
-    CONFIRMED = "CONFIRMED"       # All Allow, no Deny, valid trust, conditions satisfied
-    POTENTIAL = "POTENTIAL"       # Capability exists (e.g. PassRole), requires external compute context
-    BLOCKED = "BLOCKED"           # Blocked by explicit Deny, boundary restriction, or unmet condition
-    UNVERIFIED = "UNVERIFIED"     # Ambiguous or missing relationship edge/trust
-    THEORETICAL = "BLOCKED"       # Backward-compatible alias for BLOCKED
+    """Confidence classification assigned by `PolicyEvaluator.classify_path`."""
+
+    CONFIRMED = "CONFIRMED"
+    POTENTIAL = "POTENTIAL"
+    BLOCKED = "BLOCKED"
+    UNVERIFIED = "UNVERIFIED"
+    THEORETICAL = "BLOCKED"
 
     @classmethod
     def _missing_(cls, value: object) -> Any:
+        """Support case-insensitive lookup and legacy 'THEORETICAL' alias mapping to BLOCKED."""
         if isinstance(value, str):
             val_upper = value.upper()
             if val_upper in ("THEORETICAL", "BLOCKED"):
@@ -44,9 +67,11 @@ class PathClassification(str, Enum):
         return super()._missing_(value)
 
     def __hash__(self) -> int:
+        """Hash enum member consistently by uppercase value."""
         return hash(self.value.upper())
 
     def __eq__(self, other: Any) -> bool:
+        """Allow case-insensitive string equality and THEORETICAL/BLOCKED equivalence."""
         if isinstance(other, str):
             val_upper = self.value.upper()
             oth_upper = other.upper()
@@ -58,7 +83,8 @@ class PathClassification(str, Enum):
 
 
 class RunStatus(str, Enum):
-    """Lifecycle state of an isolated scenario execution."""
+    """Lifecycle status of an isolated scenario execution run."""
+
     INITIALIZED = "initialized"
     ANALYZED = "analyzed"
     REMEDIATED = "remediated"
@@ -67,7 +93,8 @@ class RunStatus(str, Enum):
 
 
 class StatementSpec(BaseModel):
-    """Declarative specification for an individual IAM statement."""
+    """Declarative specification for a single AWS IAM policy statement."""
+
     sid: Optional[str] = None
     effect: Literal["Allow", "Deny"] = "Allow"
     actions: List[str] = Field(default_factory=list)
@@ -76,11 +103,19 @@ class StatementSpec(BaseModel):
     principals: Dict[str, Any] = Field(default_factory=dict)
 
     def to_iam_dict(self) -> Dict[str, Any]:
-        """Convert to standard AWS IAM Statement dictionary."""
+        """Convert this Pydantic statement into standard AWS IAM JSON dictionary format."""
         stmt: Dict[str, Any] = {
             "Effect": self.effect,
-            "Action": self.actions if len(self.actions) > 1 else (self.actions[0] if self.actions else "*"),
-            "Resource": self.resources if len(self.resources) > 1 else (self.resources[0] if self.resources else "*"),
+            "Action": (
+                self.actions
+                if len(self.actions) > 1
+                else (self.actions[0] if self.actions else "*")
+            ),
+            "Resource": (
+                self.resources
+                if len(self.resources) > 1
+                else (self.resources[0] if self.resources else "*")
+            ),
         }
         if self.sid:
             stmt["Sid"] = self.sid
@@ -92,7 +127,8 @@ class StatementSpec(BaseModel):
 
 
 class PolicySpec(BaseModel):
-    """Declarative specification of an IAM policy."""
+    """Declarative specification of an AWS IAM managed or inline policy."""
+
     id: str
     name: str
     arn: Optional[str] = None
@@ -100,7 +136,7 @@ class PolicySpec(BaseModel):
     statements: List[StatementSpec] = Field(default_factory=list)
 
     def to_iam_document(self) -> Dict[str, Any]:
-        """Convert to standard AWS IAM Policy Document."""
+        """Convert this policy into a standard AWS IAM Policy Document (`Version: 2012-10-17`)."""
         return {
             "Version": "2012-10-17",
             "Statement": [s.to_iam_dict() for s in self.statements],
@@ -108,21 +144,23 @@ class PolicySpec(BaseModel):
 
 
 class IdentitySpec(BaseModel):
-    """Declarative specification of an IAM principal (User, Role, Group)."""
-    id: str                       # e.g. "user/intern-dev", "role/staging-role"
+    """Declarative specification of an IAM principal (User, Role, or Group)."""
+
+    id: str
     name: str
     type: Literal["user", "role", "group"] = "user"
     arn: str
-    attached_policies: List[str] = Field(default_factory=list) # IDs of attached PolicySpecs
+    attached_policies: List[str] = Field(default_factory=list)
     inline_policies: List[PolicySpec] = Field(default_factory=list)
-    trust_policy: Optional[List[StatementSpec]] = None          # AssumeRolePolicyDocument for roles
+    trust_policy: Optional[List[StatementSpec]] = None
     is_admin: bool = False
     metadata: Dict[str, Any] = Field(default_factory=dict)
 
 
 class ResourceSpec(BaseModel):
-    """Declarative specification of an AWS resource (S3 bucket, EC2 instance, KMS key)."""
-    id: str                       # e.g. "s3/student-records-demo", "ec2/bastion"
+    """Declarative specification of a target AWS resource (S3 bucket, EC2 instance, KMS key)."""
+
+    id: str
     name: str
     type: Literal["s3", "ec2", "kms"] = "s3"
     arn: str
@@ -132,16 +170,18 @@ class ResourceSpec(BaseModel):
 
 
 class RelationshipSpec(BaseModel):
-    """Explicitly specified relationship or initial capability transition."""
+    """Directed capability or trust edge connecting two nodes in a scenario graph."""
+
     source_id: str
     target_id: str
-    relationship: str            # AssumesRole, PassRole, CanAccessResource, HasPolicy, MemberOf, CanEscalateTo
+    relationship: str
     actions: List[str] = Field(default_factory=list)
     evidence: Dict[str, Any] = Field(default_factory=dict)
 
 
 class ScenarioFinding(BaseModel):
-    """Evidence-backed security finding generated dynamically during scenario analysis."""
+    """Evidence-backed security finding produced dynamically during scenario analysis."""
+
     finding_id: str
     title: str
     severity: Literal["Critical", "High", "Medium", "Low"]
@@ -155,7 +195,8 @@ class ScenarioFinding(BaseModel):
 
 
 class ScenarioDefinition(BaseModel):
-    """Complete declarative definition of an attack scenario."""
+    """Complete declarative blueprint for a predefined or custom attack scenario."""
+
     id: str
     name: str
     description: str
@@ -174,7 +215,8 @@ class ScenarioDefinition(BaseModel):
 
 
 class ScenarioRun(BaseModel):
-    """Runtime tracking of an isolated execution of a scenario."""
+    """Runtime execution state for one isolated scenario simulation instance."""
+
     run_id: str
     scenario_id: str
     scenario_name: str

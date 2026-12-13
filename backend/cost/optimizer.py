@@ -1,11 +1,29 @@
-"""Cost Optimization Findings & Recommendations Engine for ThreatGuard.
-
-Identifies optimization opportunities strictly backed by simulator resource
-evidence and pricing catalog rates. Clearly separates confirmed resource
-configurations from inferred opportunities and never assigns arbitrary savings.
 """
+File: backend/cost/optimizer.py
+
+Purpose:
+Analyzes estimated cloud resources to produce evidence-backed cost optimization
+findings (`FIN-*`) and potential monthly/annual savings totals.
+
+Why this file is used:
+Detects concrete cloud waste (unattached EBS volumes, stopped EC2 instances with
+continuing EBS storage charges, oversized EC2 instance tiers, S3 buckets without
+lifecycle rules or version expiration, and missing FinOps ownership tags) while
+explicitly labeling whether each finding is `confirmed` or `inferred`.
+
+Project module:
+Backend Cost Intelligence & FinOps Layer (`backend.cost`)
+
+Interactions with other modules:
+- `backend/cost/pricing.py`: Looks up EC2 downsize candidate rates and S3 tier deltas.
+- `backend/cost/estimator.py`: Consumes estimated resource rows and updates savings fields.
+- `backend/cost/reports.py`: Calls `analyze_cost_optimizations` in Stage 3 of FinOps reporting.
+"""
+
+# Standard library typing annotations.
 from typing import Any, Dict, List, Optional
 
+# Internal ThreatGuard pricing catalog loader.
 from backend.cost.pricing import PricingCatalog, load_pricing_catalog
 
 BYTES_PER_GB = 1024 ** 3

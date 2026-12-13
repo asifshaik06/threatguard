@@ -1,20 +1,42 @@
-"""NetworkX IAM Capability Graph Engine for ThreatGuard.
-
-Models IAM principals (users, roles, groups), IAM policies, and cloud resources
-(S3 buckets, EC2 instances, KMS keys) as a directed capability graph.
-Enables graph traversal, privilege escalation pathfinding, and attack blast-radius calculation.
 """
+File: backend/graph/iam_graph.py
+
+Purpose:
+Models AWS IAM principals, policies, trust relationships, and cloud resources as a
+directed capability graph (`networkx.DiGraph`) and exports it for Apache ECharts.
+
+Why this file is used:
+Security analysts cannot easily see multi-step lateral movement or privilege escalation
+paths in raw IAM JSON documents. Representing identities as nodes and permissions/trusts
+as directed edges allows graph algorithms (`escalation.py`, `blast_radius.py`) to trace
+attack trajectories and highlight them interactively on the dashboard.
+
+Project module:
+Backend IAM Capability Graph Layer (`backend.graph`)
+
+Interactions with other modules:
+- `app.py`: Instantiates `iam_graph = IAMCapabilityGraph()` at startup.
+- `backend/graph/escalation.py` & `backend/graph/blast_radius.py`: Traverse `self.graph`.
+- `backend/graph/policy_evaluator.py`: Inspects node/edge attributes for condition & trust checks.
+- `backend/graph/api.py`: Exposes `export_echarts()` via `GET /api/graph`.
+- `backend/scenarios/session.py`: Creates isolated `IAMCapabilityGraph` instances per lab run.
+"""
+
+# Standard library imports for enumerations, JSON policy parsing, logging, and typing.
 from enum import Enum
 import json
 import logging
 from typing import Any, Dict, List, Optional, Set, Tuple, Union
+
+# Third-party NetworkX library for directed graph modeling (`nx.DiGraph`).
 import networkx as nx
 
 logger = logging.getLogger("threatguard.graph.iam")
 
 
 class NodeType(str, Enum):
-    """Supported entity categories in the capability graph."""
+    """Supported entity categories in the IAM capability graph."""
+
     USER = "IAMUser"
     ROLE = "IAMRole"
     GROUP = "IAMGroup"
@@ -25,7 +47,8 @@ class NodeType(str, Enum):
 
 
 class EdgeType(str, Enum):
-    """Supported relationship and capability edge types."""
+    """Supported directed relationship and capability transition types."""
+
     ASSUMES_ROLE = "AssumesRole"
     HAS_POLICY = "HasPolicy"
     CAN_ACCESS = "CanAccessResource"
@@ -35,15 +58,15 @@ class EdgeType(str, Enum):
     PASS_ROLE = "PassRole"
 
 
-# Default visual palette for ECharts rendering
+# Visual color palette and category indices mapped to Apache ECharts graph categories.
 CATEGORY_COLORS: Dict[NodeType, str] = {
-    NodeType.USER: "#4dabf7",     # Soft blue
-    NodeType.ROLE: "#ffa94d",     # Warm orange
-    NodeType.GROUP: "#74c0fc",    # Sky blue
-    NodeType.POLICY: "#ffd43b",   # Yellow
-    NodeType.S3: "#69db7c",       # Mint green
-    NodeType.EC2: "#da77f2",      # Lavender purple
-    NodeType.KMS: "#20c997",      # Teal
+    NodeType.USER: "#4dabf7",
+    NodeType.ROLE: "#ffa94d",
+    NodeType.GROUP: "#74c0fc",
+    NodeType.POLICY: "#ffd43b",
+    NodeType.S3: "#69db7c",
+    NodeType.EC2: "#da77f2",
+    NodeType.KMS: "#20c997",
 }
 
 CATEGORY_INDEX: Dict[NodeType, int] = {
@@ -56,6 +79,7 @@ CATEGORY_INDEX: Dict[NodeType, int] = {
     NodeType.KMS: 6,
 }
 
+# IAM API actions known to enable privilege escalation when unconstrained.
 CRITICAL_ESCALATION_ACTIONS: Set[str] = {
     "iam:createaccesskey",
     "iam:createkey",
@@ -72,26 +96,27 @@ CRITICAL_ESCALATION_ACTIONS: Set[str] = {
     "sts:assumerole",
 }
 
-
+# Default edge colors per relationship type for ECharts rendering.
 RELATIONSHIP_COLORS: Dict[str, str] = {
-    EdgeType.ASSUMES_ROLE.value: "#ffa94d",      # Warm orange
-    EdgeType.PASS_ROLE.value: "#da77f2",         # Purple
-    EdgeType.CAN_ACCESS.value: "#69db7c",        # Green
-    EdgeType.CAN_ESCALATE.value: "#ff922b",      # Deep amber
-    EdgeType.HAS_POLICY.value: "#ffd43b",        # Yellow
-    EdgeType.MEMBER_OF.value: "#74c0fc",         # Blue
-    EdgeType.ATTACHED_TO.value: "#868e96",       # Gray
+    EdgeType.ASSUMES_ROLE.value: "#ffa94d",
+    EdgeType.PASS_ROLE.value: "#da77f2",
+    EdgeType.CAN_ACCESS.value: "#69db7c",
+    EdgeType.CAN_ESCALATE.value: "#ff922b",
+    EdgeType.HAS_POLICY.value: "#ffd43b",
+    EdgeType.MEMBER_OF.value: "#74c0fc",
+    EdgeType.ATTACHED_TO.value: "#868e96",
 }
 
 
 class IAMCapabilityGraph:
-    """Directed graph representing AWS IAM access permissions, trust relationships, and resource access."""
+    """Directed NetworkX graph representing AWS IAM identities, trusts, and resource access."""
 
     def __init__(self) -> None:
+        """Initialize an empty directed graph (`nx.DiGraph`)."""
         self.graph: nx.DiGraph = nx.DiGraph()
 
     def clear(self) -> None:
-        """Clear all nodes and edges."""
+        """Remove all nodes and edges from the graph."""
         self.graph.clear()
 
     # ---- Node Operations ----
@@ -106,8 +131,12 @@ class IAMCapabilityGraph:
         arn: Optional[str] = None,
         evidence: Optional[Dict[str, Any]] = None,
     ) -> str:
-        """Add an IAM User, Role, or Group node to the graph."""
-        p_type = NodeType(principal_type) if isinstance(principal_type, str) else principal_type
+        """Add an IAM User, Role, or Group node with admin and evidence metadata."""
+        p_type = (
+            NodeType(principal_type)
+            if isinstance(principal_type, str)
+            else principal_type
+        )
         ev = evidence or {}
         self.graph.add_node(
             node_id,
@@ -131,7 +160,7 @@ class IAMCapabilityGraph:
         arn: Optional[str] = None,
         evidence: Optional[Dict[str, Any]] = None,
     ) -> str:
-        """Add an IAM Policy node."""
+        """Add an IAM Policy node storing parsed statements and optional policy JSON."""
         ev = evidence or {}
         if document:
             ev["document"] = document
@@ -156,8 +185,12 @@ class IAMCapabilityGraph:
         arn: Optional[str] = None,
         evidence: Optional[Dict[str, Any]] = None,
     ) -> str:
-        """Add a target AWS resource node (S3 bucket, EC2 instance, KMS key)."""
-        r_type = NodeType(resource_type) if isinstance(resource_type, str) else resource_type
+        """Add an AWS target resource node (S3 bucket, EC2 instance, or KMS key)."""
+        r_type = (
+            NodeType(resource_type)
+            if isinstance(resource_type, str)
+            else resource_type
+        )
         ev = evidence or {}
         self.graph.add_node(
             node_id,
@@ -182,12 +215,16 @@ class IAMCapabilityGraph:
         effect: str = "Allow",
         evidence: Optional[Dict[str, Any]] = None,
     ) -> None:
-        """Add a directed capability or trust relationship edge."""
-        rel_str = relationship.value if isinstance(relationship, EdgeType) else str(relationship)
+        """Add a directed capability/trust edge, merging actions if the edge already exists."""
+        rel_str = (
+            relationship.value
+            if isinstance(relationship, EdgeType)
+            else str(relationship)
+        )
         act_list = actions or []
         ev = evidence or {}
 
-        # If edge already exists, merge actions
+        # Merge actions and evidence when multiple permissions link the same pair of nodes.
         if self.graph.has_edge(source_id, target_id):
             existing = self.graph[source_id][target_id]
             merged_actions = list(set(existing.get("actions", []) + act_list))
@@ -221,18 +258,20 @@ class IAMCapabilityGraph:
         return None
 
     def node_count(self) -> int:
+        """Return total number of nodes in the capability graph."""
         return self.graph.number_of_nodes()
 
     def edge_count(self) -> int:
+        """Return total number of directed edges in the capability graph."""
         return self.graph.number_of_edges()
 
     # ---- Policy Parsing ----
 
     @staticmethod
     def parse_policy_document(
-        doc_or_json: Union[str, Dict[str, Any]]
+        doc_or_json: Union[str, Dict[str, Any]],
     ) -> List[Dict[str, Any]]:
-        """Extract a normalized list of statement dictionaries from an IAM policy document."""
+        """Normalize an IAM JSON policy string or dict into a list of statement dicts."""
         if isinstance(doc_or_json, str):
             try:
                 doc = json.loads(doc_or_json)
@@ -259,19 +298,21 @@ class IAMCapabilityGraph:
             raw_res = s.get("Resource", [])
             resources = [raw_res] if isinstance(raw_res, str) else list(raw_res)
 
-            norm_statements.append({
-                "Sid": s.get("Sid", ""),
-                "Effect": effect,
-                "Action": actions,
-                "Resource": resources,
-                "Condition": s.get("Condition", {}),
-                "Principal": s.get("Principal", {}),
-            })
+            norm_statements.append(
+                {
+                    "Sid": s.get("Sid", ""),
+                    "Effect": effect,
+                    "Action": actions,
+                    "Resource": resources,
+                    "Condition": s.get("Condition", {}),
+                    "Principal": s.get("Principal", {}),
+                }
+            )
         return norm_statements
 
     @staticmethod
     def is_admin_statement(stmt: Dict[str, Any]) -> bool:
-        """Check if statement allows unrestricted administrative actions."""
+        """Return True if an IAM statement grants unrestricted `Allow *` on `*`."""
         if stmt.get("Effect") != "Allow":
             return False
         actions = [a.lower() for a in stmt.get("Action", [])]
@@ -289,15 +330,16 @@ class IAMCapabilityGraph:
         ec2_client: Any = None,
         populate_defaults_if_empty: bool = True,
     ) -> None:
-        """Ingest live or simulated AWS resources into the capability graph.
+        """
+        Populate the graph by querying IAM, S3, and EC2 via Moto or Live AWS boto3 clients.
 
-        Connects via boto3 clients to scan Users, Roles, Policies, S3 Buckets, and EC2 Instances.
-        If no resources exist or connection fails, safely falls back to default topology.
+        Falls back to `seed_default_topology()` if fewer than 3 nodes are discovered so
+        demonstration environments always display a complete multi-tier IAM topology.
         """
         self.clear()
         ingested_count = 0
 
-        # 1. Ingest IAM Users
+        # 1. Ingest IAM Users and their attached/inline policies.
         if iam_client:
             try:
                 users_resp = iam_client.list_users()
@@ -310,13 +352,18 @@ class IAMCapabilityGraph:
                         name=uname,
                         principal_type=NodeType.USER,
                         arn=u_arn,
-                        evidence={"created": str(u.get("CreateDate")), "user_id": u.get("UserId")},
+                        evidence={
+                            "created": str(u.get("CreateDate")),
+                            "user_id": u.get("UserId"),
+                        },
                     )
                     ingested_count += 1
 
-                    # Attached policies
+                    # Attached managed policies
                     try:
-                        att_resp = iam_client.list_attached_user_policies(UserName=uname)
+                        att_resp = iam_client.list_attached_user_policies(
+                            UserName=uname
+                        )
                         for pol in att_resp.get("AttachedPolicies", []):
                             pol_name = pol["PolicyName"]
                             pol_arn = pol["PolicyArn"]
@@ -333,9 +380,13 @@ class IAMCapabilityGraph:
                             if is_adm:
                                 self.graph.nodes[u_id]["is_admin"] = True
                     except Exception as err:
-                        logger.debug("Failed listing attached policies for %s: %s", uname, err)
+                        logger.debug(
+                            "Failed listing attached policies for %s: %s",
+                            uname,
+                            err,
+                        )
 
-                    # Inline policies
+                    # Inline user policies
                     try:
                         in_resp = iam_client.list_user_policies(UserName=uname)
                         for in_name in in_resp.get("PolicyNames", []):
@@ -343,12 +394,16 @@ class IAMCapabilityGraph:
                             self.add_policy(pol_id, in_name)
                             self.add_relationship(u_id, pol_id, EdgeType.HAS_POLICY)
                     except Exception as err:
-                        logger.debug("Failed listing inline policies for %s: %s", uname, err)
+                        logger.debug(
+                            "Failed listing inline policies for %s: %s",
+                            uname,
+                            err,
+                        )
 
             except Exception as exc:
                 logger.warning("Could not ingest IAM users: %s", exc)
 
-            # 2. Ingest IAM Roles & Trust Relationships
+            # 2. Ingest IAM Roles & AssumeRole Trust Relationships.
             try:
                 roles_resp = iam_client.list_roles()
                 for r in roles_resp.get("Roles", []):
@@ -367,14 +422,13 @@ class IAMCapabilityGraph:
                     )
                     ingested_count += 1
 
-                    # Parse Trust Policy (AssumeRolePolicyDocument)
+                    # Parse Trust Policy (AssumeRolePolicyDocument) to create AssumesRole edges.
                     trust_doc = r.get("AssumeRolePolicyDocument")
                     if trust_doc:
                         stmts = self.parse_policy_document(trust_doc)
                         for stmt in stmts:
                             if stmt.get("Effect") == "Allow":
                                 princ = stmt.get("Principal", {})
-                                # Trust principal can be AWS ARN, Service, or wildcard
                                 aws_princ = princ.get("AWS", [])
                                 if isinstance(aws_princ, str):
                                     aws_princ = [aws_princ]
@@ -387,7 +441,11 @@ class IAMCapabilityGraph:
                                         src_id = p_entry.split(":")[-1]
 
                                     if not self.graph.has_node(src_id):
-                                        self.add_principal(src_id, src_id, NodeType.USER)
+                                        self.add_principal(
+                                            src_id,
+                                            src_id,
+                                            NodeType.USER,
+                                        )
                                     self.add_relationship(
                                         src_id,
                                         r_id,
@@ -398,7 +456,9 @@ class IAMCapabilityGraph:
 
                     # Ingest attached role policies
                     try:
-                        att_roles = iam_client.list_attached_role_policies(RoleName=rname)
+                        att_roles = iam_client.list_attached_role_policies(
+                            RoleName=rname
+                        )
                         for pol in att_roles.get("AttachedPolicies", []):
                             pol_name = pol["PolicyName"]
                             pol_arn = pol["PolicyArn"]
@@ -415,22 +475,27 @@ class IAMCapabilityGraph:
                             if is_adm:
                                 self.graph.nodes[r_id]["is_admin"] = True
                     except Exception as err:
-                        logger.debug("Failed listing attached policies for role %s: %s", rname, err)
+                        logger.debug(
+                            "Failed listing attached policies for role %s: %s",
+                            rname,
+                            err,
+                        )
 
             except Exception as exc:
                 logger.warning("Could not ingest IAM roles: %s", exc)
 
-        # 3. Ingest S3 Buckets
+        # 3. Ingest S3 Buckets.
         if s3_client:
             try:
                 b_resp = s3_client.list_buckets()
                 for b in b_resp.get("Buckets", []):
                     bname = b["Name"]
                     b_id = f"s3/{bname}"
-                    is_sens = "student" in bname or "record" in bname or "trail" in bname
+                    is_sens = (
+                        "student" in bname or "record" in bname or "trail" in bname
+                    )
                     ev_s3: Dict[str, Any] = {"created": str(b.get("CreationDate"))}
 
-                    # Check Public Access Block
                     try:
                         pab = s3_client.get_public_access_block(Bucket=bname)
                         ev_s3["pab"] = pab.get("PublicAccessBlockConfiguration", {})
@@ -448,7 +513,7 @@ class IAMCapabilityGraph:
             except Exception as exc:
                 logger.warning("Could not ingest S3 buckets: %s", exc)
 
-        # 4. Ingest EC2 Instances
+        # 4. Ingest EC2 Instances and link instance profiles to IAM roles.
         if ec2_client:
             try:
                 ec2_resp = ec2_client.describe_instances()
@@ -468,7 +533,6 @@ class IAMCapabilityGraph:
                             },
                         )
                         ingested_count += 1
-                        # If instance profile references a role, link EC2 -> Role
                         if profile:
                             prof_role = profile.split("/")[-1]
                             role_id = f"role/{prof_role}"
@@ -483,28 +547,20 @@ class IAMCapabilityGraph:
             except Exception as exc:
                 logger.warning("Could not ingest EC2 instances: %s", exc)
 
-        # If empty or fewer than 3 nodes, seed default topology
+        # Seed default multi-tier scenario if cloud/Moto account is empty.
         if populate_defaults_if_empty and ingested_count < 3:
-            logger.info("Ingestion returned %d nodes; seeding realistic default topology.", ingested_count)
+            logger.info(
+                "Ingestion returned %d nodes; seeding realistic default topology.",
+                ingested_count,
+            )
             self.seed_default_topology()
 
     def seed_default_topology(self) -> None:
-        """Seed a realistic multi-tier AWS scenario.
+        """
+        Seed ThreatGuard's default multi-tier IAM capability graph for demo/offline use.
 
-        Models:
-        - `intern-dev`: Low-privilege developer user.
-        - `dev-role`: Development role with EC2 launch & limited S3 permissions.
-        - `cicd-deployer`: Pipeline service role with iam:PassRole permission.
-        - `admin-role`: High-privilege role with full AdministratorAccess.
-        - `student-records-demo`: Sensitive S3 bucket holding student records.
-        - `main-trail-bucket`: CloudTrail S3 bucket.
-        - `bastion-ec2`: EC2 bastion instance.
-
-        Attack paths modeled:
-        1. intern-dev -> dev-role (AssumesRole)
-        2. dev-role -> bastion-ec2 (PassRole / ec2:RunInstances)
-        3. dev-role -> admin-role (Privilege escalation via PassRole + AssumeRole)
-        4. admin-role -> student-records-demo (s3:GetObject, s3:DeleteBucketPublicAccessBlock)
+        Models `user/intern-dev -> role/dev-role -> role/cicd-deployer -> role/admin-role
+        -> s3/student-records-demo` as well as `PassRole` to `ec2/bastion-ec2`.
         """
         # Nodes: Users & Roles
         self.add_principal(
@@ -512,7 +568,11 @@ class IAMCapabilityGraph:
             name="intern-dev",
             principal_type=NodeType.USER,
             arn="arn:aws:iam::123456789012:user/intern-dev",
-            evidence={"contractor": True, "department": "engineering", "mfa_enabled": False},
+            evidence={
+                "contractor": True,
+                "department": "engineering",
+                "mfa_enabled": False,
+            },
         )
         self.add_principal(
             "role/dev-role",
@@ -578,15 +638,12 @@ class IAMCapabilityGraph:
         )
 
         # Relationships
-        # intern-dev -> DevLimitedPolicy
         self.add_relationship(
             "user/intern-dev",
             "policy/DevLimitedPolicy",
             EdgeType.HAS_POLICY,
             actions=["sts:AssumeRole", "s3:ListBucket"],
         )
-
-        # intern-dev can assume dev-role
         self.add_relationship(
             "user/intern-dev",
             "role/dev-role",
@@ -594,8 +651,6 @@ class IAMCapabilityGraph:
             actions=["sts:AssumeRole"],
             evidence={"trust_relationship": "sts:AssumeRole granted to intern-dev"},
         )
-
-        # dev-role can PassRole to ec2/bastion-ec2
         self.add_relationship(
             "role/dev-role",
             "ec2/bastion-ec2",
@@ -603,17 +658,15 @@ class IAMCapabilityGraph:
             actions=["iam:PassRole", "ec2:RunInstances"],
             evidence={"technique": "T1548.005", "privilege_escalation": True},
         )
-
-        # dev-role has escalation path to cicd-deployer via PassRole
         self.add_relationship(
             "role/dev-role",
             "role/cicd-deployer",
             EdgeType.CAN_ESCALATE,
             actions=["iam:PassRole", "iam:AttachRolePolicy"],
-            evidence={"vulnerability": "Permissive role passing without resource constraint"},
+            evidence={
+                "vulnerability": "Permissive role passing without resource constraint"
+            },
         )
-
-        # cicd-deployer can assume admin-role
         self.add_relationship(
             "role/cicd-deployer",
             "role/admin-role",
@@ -621,16 +674,12 @@ class IAMCapabilityGraph:
             actions=["sts:AssumeRole"],
             evidence={"trust": "Cross-service assume role trust document"},
         )
-
-        # admin-role has AdministratorAccess
         self.add_relationship(
             "role/admin-role",
             "policy/AdministratorAccess",
             EdgeType.HAS_POLICY,
             actions=["*"],
         )
-
-        # admin-role has full access to student records and audit bucket
         self.add_relationship(
             "role/admin-role",
             "s3/student-records-demo",
@@ -652,13 +701,15 @@ class IAMCapabilityGraph:
         self,
         highlight_path: Optional[List[str]] = None,
     ) -> Dict[str, Any]:
-        """Serialize graph to Apache ECharts force-directed graph schema.
+        """
+        Serialize the NetworkX graph into Apache ECharts `series[type=graph]` JSON format.
 
         Args:
-            highlight_path: Optional ordered list of node IDs indicating an active attack path.
+            highlight_path: Optional ordered list of node IDs to highlight in red while
+                dimming unrelated nodes/edges.
 
         Returns:
-            Dictionary matching ECharts `series[type=graph]` data format.
+            Dictionary with `categories`, `nodes`, `links`, and `stats`.
         """
         path_set = set(highlight_path) if highlight_path else set()
         path_edges: Set[Tuple[str, str]] = set()
@@ -687,7 +738,7 @@ class IAMCapabilityGraph:
             is_sens = data.get("is_sensitive", False)
             in_path = n_id in path_set
 
-            # Compute visual size with clear hierarchy
+            # Size nodes by security criticality so admin and sensitive assets stand out.
             if is_adm:
                 size = 36
             elif is_sens:
@@ -703,14 +754,17 @@ class IAMCapabilityGraph:
 
             base_color = CATEGORY_COLORS.get(cat_enum, "#adb5bd")
 
-            # Determine opacity and highlight border
             if highlight_path:
                 node_opacity = 1.0 if in_path else 0.35
                 border_color = "#ff4d4f" if in_path else "#495057"
                 border_width = 3.5 if in_path else 1.0
             else:
                 node_opacity = 1.0
-                border_color = "#ff6b6b" if is_adm else ("#ffd43b" if is_sens else "#495057")
+                border_color = (
+                    "#ff6b6b"
+                    if is_adm
+                    else ("#ffd43b" if is_sens else "#495057")
+                )
                 border_width = 2.5 if is_adm else (2.0 if is_sens else 1.0)
 
             node_obj = {
@@ -750,7 +804,7 @@ class IAMCapabilityGraph:
             step_num = path_step_map.get((u, v))
             base_edge_color = RELATIONSHIP_COLORS.get(rel, "#868e96")
 
-            # Alternating curveness to prevent direct collision of multi-edges
+            # Varying edge curveness keeps parallel/bidirectional edges visually distinct.
             pair_hash = abs(hash(u + v)) % 3
             curv = 0.16 + (pair_hash * 0.08)
 
@@ -771,9 +825,13 @@ class IAMCapabilityGraph:
             else:
                 line_color = base_edge_color
                 line_width = 1.8
-                line_type = "dashed" if rel in (EdgeType.CAN_ESCALATE.value, EdgeType.PASS_ROLE.value) else "solid"
+                line_type = (
+                    "dashed"
+                    if rel in (EdgeType.CAN_ESCALATE.value, EdgeType.PASS_ROLE.value)
+                    else "solid"
+                )
                 edge_opacity = 0.75
-                # Default: DO NOT display edge labels permanently across entire graph!
+                # Keep edge labels hidden by default to prevent label clutter in force layouts.
                 show_label = False
                 label_text = rel
 

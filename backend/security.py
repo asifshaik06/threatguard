@@ -1,10 +1,27 @@
-"""Security module for ThreatGuard.
-
-Provides:
-- Authentication & token verification for API endpoints.
-- Telegram user verification and callback payload validation.
-- Sensitive data masking and redaction for audit logs.
 """
+File: backend/security.py
+
+Purpose:
+Implements authentication, server-side operator session management, CSRF validation,
+Telegram callback authorization, and sensitive-data redaction for ThreatGuard.
+
+Why this file is used:
+ThreatGuard exposes a public read-only dashboard alongside privileged mutation endpoints
+(attack simulation, remediation approval, rollback, scenario execution). This module ensures
+only authenticated operators can mutate state while preventing credential exposure and CSRF attacks.
+
+Project module:
+Backend Security & Access Control Layer (`backend`)
+
+Interactions with other modules:
+- `app.py`: Uses `require_auth`, `session_store`, `is_authenticated`, `verify_operator_credential`,
+  `is_telegram_user_authorized`, `validate_telegram_callback_data`, and `redact_sensitive_data`.
+- `backend/dashboard_api.py`, `backend/replay.py`, `backend/scenarios/api.py`,
+  `backend/soc/api.py`, `backend/cost/api.py`: Decorate state-changing routes with `@require_auth`.
+"""
+
+# Standard library imports: functools.wraps preserves route function metadata for Flask,
+# secrets provides cryptographic random tokens and constant-time comparison (compare_digest).
 from functools import wraps
 import os
 import re
@@ -12,23 +29,31 @@ import secrets
 import threading
 import time
 from typing import Any, Callable, Dict, Optional, Set, Tuple
+
+# Third-party Flask imports for request inspection and JSON error responses.
 from flask import Request, jsonify, request
 
-# Maximum allowable API key file size in bytes to prevent unbounded read
+# Maximum allowable API key file size in bytes to prevent unbounded memory reads.
 MAX_KEY_FILE_BYTES = 1024
 RE_VALID_KEY_FORMAT = re.compile(r"^[A-Za-z0-9_\-]{16,256}$")
 
-# Global or environment-configured API key
+# Environment-configured API key (optional override for local or automated runs).
 _CONFIGURED_API_KEY: Optional[str] = os.getenv("CG_API_KEY")
 
 
 def load_api_key_from_file(key_file: str) -> Optional[str]:
-    """Safely load and validate an API key from disk with bounded I/O.
+    """
+    Safely load and validate an API key from disk with bounded I/O.
 
-    Enforces:
-    - Maximum file size boundary (<= 1024 bytes) to prevent unbounded memory allocation.
-    - Strict alphanumeric token format validation (16-256 characters).
-    - Returns None if the file is missing, empty, oversized, or malformed.
+    Why bounds are enforced:
+    Reading an arbitrary file without a size limit could exhaust memory; enforcing
+    `<= 1024` bytes and an alphanumeric regex ensures only valid key tokens are accepted.
+
+    Args:
+        key_file: Filesystem path to the local `.cg_key` file.
+
+    Returns:
+        Validated API key string, or None if missing, empty, oversized, or malformed.
     """
     if not os.path.exists(key_file):
         return None
@@ -137,7 +162,17 @@ def get_key_init_state() -> Dict[str, Any]:
 
 
 def _init_active_api_key(key_file: Optional[str] = None, announce: bool = False) -> str:
-    """Initialize active API key from environment, persistent project file, or new token."""
+    """
+    Resolve the active operator API key from environment, local `.cg_key`, or fresh generation.
+
+    Args:
+        key_file: Optional path override for the local key file.
+        announce: Whether to immediately print the startup notice to stdout.
+
+    Returns:
+        Active operator API key string used for server-side verification (or `""` in
+        demo mode when `CG_API_KEY` is unset).
+    """
     resolved_file = key_file or _default_key_file_path()
     env_key = os.getenv("CG_API_KEY")
     if env_key is None and key_file is None:
@@ -178,6 +213,7 @@ def _init_active_api_key(key_file: Optional[str] = None, announce: bool = False)
             _KEY_INIT_STATE["announced"] = True
         return existing_key
 
+    # Generate a 32-byte URL-safe cryptographic key if none is configured.
     new_key = secrets.token_urlsafe(32)
     try:
         _write_key_file_owner_only(resolved_file, new_key)
@@ -202,10 +238,10 @@ def _init_active_api_key(key_file: Optional[str] = None, announce: bool = False)
     return new_key
 
 
-# Active API key stable across local runtime restarts
+# Active API key kept stable across local runtime restarts.
 _ACTIVE_API_KEY: str = _init_active_api_key()
 
-# Header and cookie constants
+# HTTP header and cookie names shared with the frontend and test suite.
 AUTH_HEADER = "X-API-Key"
 BEARER_PREFIX = "Bearer "
 SESSION_COOKIE_NAME = "cg_session"
@@ -214,16 +250,38 @@ CSRF_HEADER = "X-CSRF-Token"
 
 # ---- Server-Managed Session Store & CSRF Protection ----
 
-class SessionStore:
-    """Thread-safe server-managed session store independent of API key tokens."""
 
-    def __init__(self, session_ttl_seconds: int = 28800):  # 8-hour operator session
+class SessionStore:
+    """
+    Thread-safe in-memory store for authenticated browser operator sessions.
+
+    Why sessions exist separately from the API key:
+    Browser users authenticate once via `/api/auth/login` and receive an HttpOnly
+    session cookie (`cg_session`) plus a per-session CSRF token, so the master API
+    key is never stored in browser JavaScript or cookies.
+    """
+
+    def __init__(self, session_ttl_seconds: int = 28800) -> None:
+        """
+        Initialize the session registry with an 8-hour default session lifetime.
+
+        Args:
+            session_ttl_seconds: Session expiration duration in seconds (default 28800 = 8h).
+        """
         self._lock = threading.Lock()
         self._sessions: Dict[str, Dict[str, Any]] = {}
         self._ttl = session_ttl_seconds
 
     def create_session(self, role: str = "operator") -> Tuple[str, str]:
-        """Generate high-entropy session ID and CSRF token; register and return (session_id, csrf_token)."""
+        """
+        Create a new authenticated session with high-entropy session and CSRF tokens.
+
+        Args:
+            role: Role label assigned to the session (default "operator").
+
+        Returns:
+            Tuple of `(session_id, csrf_token)`.
+        """
         session_id = secrets.token_hex(32)
         csrf_token = secrets.token_hex(24)
         now_ts = time.time()
@@ -239,7 +297,15 @@ class SessionStore:
         return session_id, csrf_token
 
     def get_session(self, session_id: Optional[str]) -> Optional[Dict[str, Any]]:
-        """Retrieve active valid session dictionary or None if expired/absent."""
+        """
+        Retrieve an active session dictionary, purging it if expired.
+
+        Args:
+            session_id: Cookie token supplied by the client.
+
+        Returns:
+            Copy of the session dictionary if valid; otherwise None.
+        """
         if not session_id or not isinstance(session_id, str):
             return None
         now_ts = time.time()
@@ -253,24 +319,33 @@ class SessionStore:
             return dict(sess)
 
     def invalidate_session(self, session_id: Optional[str]) -> bool:
-        """Invalidate and remove a session (logout)."""
+        """
+        Remove an active session on operator logout.
+
+        Args:
+            session_id: Session token to invalidate.
+
+        Returns:
+            True if a session existed and was removed; False otherwise.
+        """
         if not session_id or not isinstance(session_id, str):
             return False
         with self._lock:
             return bool(self._sessions.pop(session_id.strip(), None))
 
     def _cleanup_expired_locked(self, now_ts: float) -> None:
+        """Purge expired session entries while holding `self._lock`."""
         expired = [sid for sid, s in self._sessions.items() if s["expires_at"] < now_ts]
         for sid in expired:
             self._sessions.pop(sid, None)
 
     def clear(self) -> None:
-        """Clear all active sessions (for test harnesses)."""
+        """Clear all active sessions (used by test harnesses)."""
         with self._lock:
             self._sessions.clear()
 
 
-# Global server session store
+# Global singleton session store used across Flask routes.
 session_store = SessionStore()
 
 
@@ -285,11 +360,23 @@ def _matches_active_key(token: Optional[str]) -> bool:
 
 
 def verify_operator_credential(candidate: str) -> bool:
-    """Verify submitted operator credentials against active master API key in constant time."""
+    """
+    Verify a submitted credential against the active API key in constant time.
+
+    Why `secrets.compare_digest` is used:
+    Standard `==` string comparison returns early on the first mismatched byte, which
+    can leak key characters via timing side channels. `compare_digest` runs in constant time.
+
+    Args:
+        candidate: Credential string submitted by the user.
+
+    Returns:
+        True if the credential matches `_ACTIVE_API_KEY`; False otherwise.
+    """
     return _matches_active_key(candidate)
 
 
-# Redaction patterns
+# Precompiled regex patterns for masking sensitive cloud identifiers in audit logs.
 RE_ACCOUNT_ID = re.compile(r"\b\d{12}\b")
 RE_ACCESS_KEY = re.compile(r"\b(AKIA|ASIA)[A-Z0-9]{16}\b")
 RE_SECRET_KEY = re.compile(r"\b[A-Za-z0-9/+=]{40}\b")
@@ -297,29 +384,37 @@ RE_TELEGRAM_TOKEN = re.compile(r"\b\d{6,10}:[A-Za-z0-9_-]{30,}\b")
 
 
 def get_active_api_key() -> str:
-    """Return the active API key used for API authentication."""
+    """Return the active API key used for programmatic API authentication."""
     return _ACTIVE_API_KEY
 
 
 def set_active_api_key(new_key: str) -> None:
-    """Set the active API key (primarily for test harnesses)."""
+    """Override the active API key (intended primarily for isolated unit tests)."""
     global _ACTIVE_API_KEY
     _ACTIVE_API_KEY = new_key
 
 
 def extract_token_from_request(req: Request) -> Optional[str]:
-    """Extract auth token from X-API-Key header, Authorization header, or session cookie."""
-    # 1. Direct header
+    """
+    Extract an authentication token from headers or the session cookie.
+
+    Args:
+        req: Incoming Flask `Request` object.
+
+    Returns:
+        Extracted token string if found; otherwise None.
+    """
+    # 1. Direct X-API-Key header.
     api_key = req.headers.get(AUTH_HEADER)
     if api_key:
         return api_key.strip()
 
-    # 2. Bearer Authorization header
+    # 2. Bearer Authorization header.
     auth_header = req.headers.get("Authorization")
     if auth_header and auth_header.startswith(BEARER_PREFIX):
-        return auth_header[len(BEARER_PREFIX):].strip()
+        return auth_header[len(BEARER_PREFIX) :].strip()
 
-    # 3. Session cookie (browser dashboard authentication)
+    # 3. Session cookie (browser dashboard authentication).
     cookie_token = req.cookies.get(SESSION_COOKIE_NAME)
     if cookie_token:
         return cookie_token.strip()
@@ -328,19 +423,27 @@ def extract_token_from_request(req: Request) -> Optional[str]:
 
 
 def is_authenticated(req: Request) -> bool:
-    """Verify whether incoming request contains valid operator credentials or active session."""
-    # 1. Direct X-API-Key header check (constant-time)
+    """
+    Verify whether an incoming HTTP request carries valid operator credentials or session.
+
+    Args:
+        req: Incoming Flask `Request` object.
+
+    Returns:
+        True if authenticated via X-API-Key, Bearer token, or valid session cookie.
+    """
+    # 1. Direct X-API-Key header check (constant-time).
     if _matches_active_key(req.headers.get(AUTH_HEADER)):
         return True
 
-    # 2. Bearer Authorization header check (constant-time)
+    # 2. Bearer Authorization header check (constant-time).
     auth_header = req.headers.get("Authorization")
     if auth_header and auth_header.startswith(BEARER_PREFIX):
         token = auth_header[len(BEARER_PREFIX):]
         if _matches_active_key(token):
             return True
 
-    # 3. Session cookie check against server-managed SessionStore
+    # 3. Session cookie check against server-managed SessionStore.
     cookie_token = req.cookies.get(SESSION_COOKIE_NAME)
     if cookie_token:
         c_val = cookie_token.strip()
@@ -348,7 +451,7 @@ def is_authenticated(req: Request) -> bool:
             sess = session_store.get_session(c_val)
             if sess is not None:
                 return True
-            # Backwards-compatible test harness check
+            # Backwards-compatible check for automated test harnesses passing key in cookie.
             if _matches_active_key(c_val):
                 return True
 
@@ -356,12 +459,22 @@ def is_authenticated(req: Request) -> bool:
 
 
 def is_csrf_valid(req: Request) -> bool:
-    """Verify CSRF token for state-changing HTTP requests.
-
-    - API Key and Bearer token requests are CSRF-exempt (non-browser or programmatic API access).
-    - Session cookie requests MUST include an X-CSRF-Token header matching the session CSRF secret.
     """
-    # 1. API Key or Bearer header authentication is CSRF-exempt
+    Verify CSRF protection for state-changing browser requests.
+
+    Why API-key requests are CSRF-exempt while cookie requests are not:
+    Browsers automatically attach cookies on cross-site requests (enabling CSRF),
+    so cookie-authenticated mutations must prove same-origin JS access by sending
+    the matching `X-CSRF-Token` header. Explicit API-key/Bearer headers are never
+    auto-attached by browsers.
+
+    Args:
+        req: Incoming Flask `Request` object.
+
+    Returns:
+        True if request is CSRF-safe; False otherwise.
+    """
+    # 1. API Key or Bearer header authentication is CSRF-exempt.
     if _matches_active_key(req.headers.get(AUTH_HEADER)):
         return True
 
@@ -371,7 +484,7 @@ def is_csrf_valid(req: Request) -> bool:
         if _matches_active_key(token):
             return True
 
-    # 2. Session cookie authentication requires CSRF header validation
+    # 2. Session cookie authentication requires matching X-CSRF-Token header.
     cookie_token = req.cookies.get(SESSION_COOKIE_NAME)
     if cookie_token:
         c_val = cookie_token.strip()
@@ -381,9 +494,12 @@ def is_csrf_valid(req: Request) -> bool:
                 csrf_header = req.headers.get(CSRF_HEADER)
                 if not csrf_header:
                     return False
-                return secrets.compare_digest(csrf_header.strip(), sess.get("csrf_token", ""))
+                return secrets.compare_digest(
+                    csrf_header.strip(),
+                    sess.get("csrf_token", ""),
+                )
 
-            # Backwards-compatible direct key check for test harness
+            # Backwards-compatible direct key check for test harness.
             if _matches_active_key(c_val):
                 return True
 
@@ -391,32 +507,58 @@ def is_csrf_valid(req: Request) -> bool:
 
 
 def require_auth(f: Callable[..., Any]) -> Callable[..., Any]:
-    """Flask route decorator requiring valid operator authentication and CSRF for state changes."""
+    """
+    Flask route decorator enforcing operator authentication and CSRF validation.
+
+    Returns HTTP 401 when unauthenticated and HTTP 403 when CSRF validation fails
+    on state-modifying HTTP methods (POST, PUT, DELETE, PATCH).
+
+    Args:
+        f: Flask view function to protect.
+
+    Returns:
+        Wrapped view function enforcing authentication and CSRF checks.
+    """
+
     @wraps(f)
     def decorated_function(*args: Any, **kwargs: Any) -> Any:
         if not is_authenticated(request):
-            return jsonify({
-                "ok": False,
-                "error": "Unauthorized: Operator authentication required.",
-                "hint": f"Provide '{AUTH_HEADER}' header or sign in as an operator."
-            }), 401
+            return (
+                jsonify(
+                    {
+                        "ok": False,
+                        "error": "Unauthorized: Operator authentication required.",
+                        "hint": f"Provide '{AUTH_HEADER}' header or sign in as an operator.",
+                    }
+                ),
+                401,
+            )
 
-        # Enforce CSRF protection on state-modifying requests (POST, PUT, DELETE, PATCH)
-        if request.method in ("POST", "PUT", "DELETE", "PATCH") and not is_csrf_valid(request):
-            return jsonify({
-                "ok": False,
-                "error": "Forbidden: CSRF validation failed. Missing or invalid X-CSRF-Token header.",
-                "hint": "Include 'X-CSRF-Token' header matching active operator session."
-            }), 403
+        # Enforce CSRF protection on state-modifying HTTP methods.
+        if request.method in ("POST", "PUT", "DELETE", "PATCH") and not is_csrf_valid(
+            request
+        ):
+            return (
+                jsonify(
+                    {
+                        "ok": False,
+                        "error": "Forbidden: CSRF validation failed. Missing or invalid X-CSRF-Token header.",
+                        "hint": "Include 'X-CSRF-Token' header matching active operator session.",
+                    }
+                ),
+                403,
+            )
 
         return f(*args, **kwargs)
+
     return decorated_function
 
 
 # ---- Telegram Authorization & Validation ----
 
+
 def get_authorized_telegram_users() -> Set[str]:
-    """Return set of authorized Telegram user/chat IDs."""
+    """Return the set of Telegram user/chat IDs permitted to approve or reject fixes."""
     users = set()
     chat_id = os.getenv("TG_CHAT_ID")
     if chat_id:
@@ -431,21 +573,37 @@ def get_authorized_telegram_users() -> Set[str]:
 
 
 def is_telegram_user_authorized(user_id: Any) -> bool:
-    """Check if a given Telegram user ID is authorized to approve/reject remediations."""
+    """
+    Verify that a Telegram sender ID is on the authorized allowlist (fail-closed).
+
+    Args:
+        user_id: Numeric or string Telegram user ID from `callback_query.from.id`.
+
+    Returns:
+        True only if an allowlist exists and `user_id` is in it; False otherwise.
+    """
     if not user_id:
         return False
     allowed = get_authorized_telegram_users()
     if not allowed:
-        # If no users configured, fail safe (reject)
+        # Fail safe: reject all callbacks if no authorized Telegram users are configured.
         return False
     return str(user_id).strip() in allowed
 
 
-def validate_telegram_callback_data(data: str, valid_keys: Set[str]) -> Tuple[bool, Optional[str], Optional[str]]:
-    """Validate Telegram inline keyboard callback payload.
-    
-    Expected format: '<action>:<key>' where action in {'ok', 'no'} and key in valid_keys.
-    Returns: (is_valid, action, key)
+def validate_telegram_callback_data(
+    data: str,
+    valid_keys: Set[str],
+) -> Tuple[bool, Optional[str], Optional[str]]:
+    """
+    Validate and parse a Telegram inline keyboard callback payload (`<action>:<key>`).
+
+    Args:
+        data: Raw callback_data string from Telegram update.
+        valid_keys: Set of known rule keys (e.g., {"s3", "ct", "sg", "key"}).
+
+    Returns:
+        Tuple of `(is_valid, action, key)` where `action` is "ok" or "no".
     """
     if not data or ":" not in data:
         return False, None, None
@@ -466,16 +624,26 @@ def validate_telegram_callback_data(data: str, valid_keys: Set[str]) -> Tuple[bo
 
 # ---- Sensitive Data Masking & Redaction ----
 
+
 def redact_sensitive_data(text: str, mask_enabled: bool = True) -> str:
-    """Redact AWS account numbers, access keys, telegram bot tokens and credentials from logs."""
+    """
+    Mask 12-digit AWS account IDs, AWS access keys, and Telegram bot tokens in logs.
+
+    Args:
+        text: Raw log or audit message string.
+        mask_enabled: Toggle controlling whether redaction is applied.
+
+    Returns:
+        Redacted text safe for storing in SQLite audit logs and displaying in UI.
+    """
     if not mask_enabled or not text:
         return text
 
-    # Redact 12-digit AWS account IDs
+    # Redact 12-digit AWS account IDs.
     text = RE_ACCOUNT_ID.sub("************", text)
-    # Redact AWS Access Key IDs (AKIA / ASIA)
+    # Redact AWS Access Key IDs (AKIA / ASIA).
     text = RE_ACCESS_KEY.sub("AKIA****************", text)
-    # Redact Telegram bot tokens
+    # Redact Telegram bot tokens.
     text = RE_TELEGRAM_TOKEN.sub("<telegram-token>", text)
     # Redact active operator API key if present
     if _ACTIVE_API_KEY and _ACTIVE_API_KEY in text:

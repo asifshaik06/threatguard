@@ -1,15 +1,37 @@
-"""CloudTrail Log Replay Engine for ThreatGuard.
-
-Streams historical attack datasets (Splunk, flaws.cloud) into the live
-event ingestion pipeline, rolling window aggregator, and ML detector.
 """
+File: backend/replay.py
+
+Purpose:
+Replays recorded AWS CloudTrail datasets (Splunk attack logs and flaws.cloud chunks)
+through ThreatGuard's live event ingestion and ML anomaly detection pipeline.
+
+Why this file is used:
+Demonstrating ML threat detection against real-world CloudTrail JSON/GZIP logs requires
+a repeatable way to stream historical events into the same `EventStreamPipeline` used
+in live/simulator mode without modifying the underlying dataset files.
+
+Project module:
+Backend Log Replay & Evaluation Bridge (`backend`)
+
+Interactions with other modules:
+- `app.py`: Registers `/api/replay/datasets` and `/api/replay/<dataset_id>` via `register_replay_api(app, pipeline)`.
+- `backend/ml_engine/pipeline.py`: Uses `read_records` to parse `.json` and `.json.gz` CloudTrail files.
+- `backend/ingestion/stream.py`: Streams parsed events into `pipeline.ingest(...)` for validation,
+  5-minute window aggregation, and Isolation Forest scoring.
+- `backend/security.py`: Protects `POST /api/replay/<dataset_id>` with `@require_auth`.
+"""
+
+# Standard library imports for UTC timestamp parsing, file lookup, logging, OS checks, and typing.
 from datetime import datetime, timezone
 import glob
 import logging
 import os
 from typing import Any, Dict, List, Optional
+
+# Third-party Flask import for HTTP endpoint registration and JSON serialization.
 from flask import Flask, jsonify
 
+# Internal ThreatGuard modules: ingestion pipeline, CloudTrail file parser, auth guard, and StateStore.
 from backend.ingestion.stream import EventStreamPipeline
 from backend.ml_engine.pipeline import read_records
 from backend.security import require_auth
@@ -17,6 +39,7 @@ from backend.state import StateStore
 
 logger = logging.getLogger("threatguard.replay")
 
+# Registry of curated local CloudTrail datasets available for on-demand replay.
 AVAILABLE_DATASETS: Dict[str, Dict[str, str]] = {
     "splunk_s3_public_bucket": {
         "path": "datasets/raw/new/splunk_s3_public_bucket.json",
@@ -42,6 +65,15 @@ AVAILABLE_DATASETS: Dict[str, Dict[str, str]] = {
 
 
 def _extract_principal(r: Dict[str, Any]) -> str:
+    """
+    Extract a normalized IAM principal name from a raw CloudTrail `userIdentity` block.
+
+    Args:
+        r: Single CloudTrail record dictionary.
+
+    Returns:
+        Username, ARN suffix, principalId, accessKeyId, or "replay-user" fallback.
+    """
     u = r.get("userIdentity") or {}
     return (
         u.get("userName")
@@ -57,7 +89,17 @@ def replay_file(
     pipeline: EventStreamPipeline,
     limit: Optional[int] = None,
 ) -> Dict[str, Any]:
-    """Parse and stream CloudTrail records from file_path into pipeline."""
+    """
+    Parse CloudTrail records from disk and stream them through `EventStreamPipeline`.
+
+    Args:
+        file_path: Path to a `.json` or `.json.gz` CloudTrail log file.
+        pipeline: Active `EventStreamPipeline` instance connected to StateStore and RuntimeDetector.
+        limit: Optional maximum number of records to replay (prevents long blocking HTTP calls).
+
+    Returns:
+        Summary dictionary with `ok`, `dataset`, `events_replayed`, and `anomalies_detected`.
+    """
     if not os.path.exists(file_path):
         return {"ok": False, "error": f"File not found: {file_path}"}
 
@@ -74,6 +116,7 @@ def replay_file(
     for idx, r in enumerate(records):
         if not isinstance(r, dict):
             continue
+        # Some Splunk datasets wrap the CloudTrail payload inside an outer {"event": {...}} key.
         if "eventName" not in r and isinstance(r.get("event"), dict):
             r = r["event"]
 
@@ -88,7 +131,11 @@ def replay_file(
 
         t_raw = r.get("eventTime")
         try:
-            ev_time = datetime.fromisoformat(t_raw.replace("Z", "+00:00")) if t_raw else datetime.now(timezone.utc)
+            ev_time = (
+                datetime.fromisoformat(t_raw.replace("Z", "+00:00"))
+                if t_raw
+                else datetime.now(timezone.utc)
+            )
         except Exception:
             ev_time = datetime.now(timezone.utc)
 
@@ -110,7 +157,8 @@ def replay_file(
                 anomalies += 1
 
     pipeline.store.append_audit_entry(
-        f"REPLAY completed for {os.path.basename(file_path)}: {replayed} events replayed, {anomalies} anomalies flagged."
+        f"REPLAY completed for {os.path.basename(file_path)}: "
+        f"{replayed} events replayed, {anomalies} anomalies flagged."
     )
 
     return {
@@ -122,35 +170,49 @@ def replay_file(
 
 
 def register_replay_api(app: Flask, pipeline: EventStreamPipeline) -> None:
-    """Register replay endpoints."""
+    """
+    Register CloudTrail replay discovery and execution endpoints on the Flask app.
+
+    Args:
+        app: Active Flask application instance.
+        pipeline: Shared `EventStreamPipeline` instance.
+    """
 
     @app.get("/api/replay/datasets")
     def list_datasets() -> Any:
-        """List available CloudTrail replay datasets."""
+        """List curated CloudTrail replay datasets along with local availability and file size."""
         out = []
         for d_id, info in AVAILABLE_DATASETS.items():
             p = info["path"]
             exists = os.path.exists(p)
             size = os.path.getsize(p) if exists else 0
-            out.append(dict(
-                id=d_id,
-                title=info["title"],
-                description=info["description"],
-                path=p,
-                exists=exists,
-                size_kb=round(size / 1024, 1),
-            ))
+            out.append(
+                dict(
+                    id=d_id,
+                    title=info["title"],
+                    description=info["description"],
+                    path=p,
+                    exists=exists,
+                    size_kb=round(size / 1024, 1),
+                )
+            )
         return jsonify(out)
 
     @app.post("/api/replay/<dataset_id>")
     @require_auth
     def run_replay(dataset_id: str) -> Any:
-        """Replay specified dataset into the detection engine."""
+        """Replay up to 200 records from the selected dataset into the live ML detection pipeline."""
         if dataset_id not in AVAILABLE_DATASETS:
-            return jsonify(
-                ok=False,
-                error=f"Unknown dataset '{dataset_id}'. Available: {list(AVAILABLE_DATASETS.keys())}",
-            ), 404
+            return (
+                jsonify(
+                    ok=False,
+                    error=(
+                        f"Unknown dataset '{dataset_id}'. "
+                        f"Available: {list(AVAILABLE_DATASETS.keys())}"
+                    ),
+                ),
+                404,
+            )
 
         info = AVAILABLE_DATASETS[dataset_id]
         res = replay_file(info["path"], pipeline, limit=200)

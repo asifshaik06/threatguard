@@ -1,21 +1,35 @@
-"""Authoritative Security Posture Calculation Engine for ThreatGuard.
-
-Computes a single authoritative Security Posture Score (0-100%) based on:
-1. Actual cloud resource verification checks (R[k]["check"]()).
-2. StateStore finding lifecycles (status, verified).
-3. SOC remediation task verification states (PASS, FAIL, PENDING, ROLLED_BACK).
-4. Severity-weighted penalties.
 """
+File: backend/posture.py
+
+Purpose:
+Computes the authoritative 0-100% Security Posture Score for ThreatGuard.
+
+Why this file is used:
+Instead of guessing posture from UI counts or trusting unverified fix requests,
+ThreatGuard combines actual cloud resource checks, finding lifecycles, and SOC
+remediation verification states into one deterministic percentage score.
+
+Project module:
+Backend Security Posture Engine (`backend`)
+
+Interactions with other modules:
+- `app.py`: Calls `compute_posture_score(R, store, soc_store)` in `/api/state`.
+- `backend/telemetry.py`: Calls `compute_posture_score` in `posture_loop()` to record
+  time-series posture history for the Overview chart.
+- `backend/soc/models.py`: Reads `RemediationStatus` and `VerificationState`.
+"""
+
+# Standard library imports for logging and static type annotations.
 import logging
 from typing import Any, Dict, Optional
 
 logger = logging.getLogger("threatguard.posture")
 
-# Monitored rules severity weights (sum strictly to 100)
-# CIS 3.1 CloudTrail Logging: Critical (30 pts)
-# CIS 2.1.4 S3 Public Access Block: High (25 pts)
-# CIS 5.2 Security Group SSH 0.0.0.0/0: High (25 pts)
-# ML Anomaly IAM Compromised Credential: High (20 pts)
+# Severity weights for the four core monitored rules (strictly sum to 100 points):
+# - ct  (CIS 3.1 CloudTrail Logging): Critical -> 30 pts
+# - s3  (CIS 2.1.4 S3 Public Access Block): High -> 25 pts
+# - sg  (CIS 5.2 EC2 SSH 0.0.0.0/0): High -> 25 pts
+# - key (ML Compromised IAM Key): High -> 20 pts
 CORE_WEIGHTS: Dict[str, int] = {
     "ct": 30,
     "s3": 25,
@@ -23,6 +37,7 @@ CORE_WEIGHTS: Dict[str, int] = {
     "key": 20,
 }
 
+# Fallback severity weights for any additional rules registered dynamically.
 DEFAULT_SEVERITY_WEIGHTS: Dict[str, int] = {
     "CRITICAL": 30,
     "HIGH": 25,
@@ -36,21 +51,28 @@ def compute_posture_score(
     state_store: Optional[Any] = None,
     soc_store: Optional[Any] = None,
 ) -> int:
-    """Calculate the authoritative system security posture score (0 - 100%).
+    """
+    Calculate the authoritative system security posture score (0 - 100%).
 
-    Requirements:
-    1. Successfully remediated and independently verified findings must stop contributing their resolved risk.
-    2. Failed, pending or unverified remediation must not be treated as resolved.
-    3. New findings must affect the score according to their severity and risk.
-    4. A rollback must restore the associated unresolved risk when appropriate.
-    5. Suppressed/rejected findings must not automatically be treated as remediated.
-    6. Unsupported or unverified security states must not be silently treated as safe.
-    7. When every applicable security finding is genuinely resolved and independently verified,
-       and no other unresolved risk remains, the posture score reaches exactly 100%.
+    How scoring works:
+    1. Starts at 100 points and checks every rule in `rules`.
+    2. Deducts a rule's weight if:
+       - The live/Moto cloud check `r["check"]()` fails or raises an exception, OR
+       - A finding exists in `state_store` that is not both `status == "fixed"` and `verified == True`, OR
+       - A linked remediation task in `soc_store` is not both `VERIFIED` and `PASS`.
+    3. Clamps the final score between 0 and 100.
+
+    Args:
+        rules: Rule registry dictionary (e.g., `app.R`) mapping rule keys to check callbacks.
+        state_store: Optional `StateStore` instance holding finding lifecycle states.
+        soc_store: Optional `SOCStore` instance holding remediation verification states.
+
+    Returns:
+        Integer posture score from 0 (worst) to 100 (all checks passing and verified).
     """
     total_penalty = 0
 
-    # Build lookup of SOC remediation tasks by finding id
+    # Build a lookup map of SOC remediation tasks indexed by related_finding_id.
     soc_remediations: Dict[str, Any] = {}
     if soc_store and hasattr(soc_store, "_remediations"):
         try:
@@ -61,14 +83,14 @@ def compute_posture_score(
         except Exception as exc:
             logger.warning("Error reading SOC remediations for posture score: %s", exc)
 
-    # Evaluate each core registered rule
+    # Evaluate each core registered rule against cloud state, finding status, and SOC verification.
     for k, r in rules.items():
         weight = CORE_WEIGHTS.get(k)
         if weight is None:
             sev_str = str(r.get("sev", "HIGH")).upper()
             weight = DEFAULT_SEVERITY_WEIGHTS.get(sev_str, 20)
 
-        # 1. Independent cloud check
+        # 1. Independent cloud resource check (never trust cached UI state alone).
         check_ok = False
         try:
             check_ok = bool(r["check"]())
@@ -76,30 +98,29 @@ def compute_posture_score(
             logger.warning("Cloud check exception for %s: %s", k, exc)
             check_ok = False
 
-        # 2. Finding record from state store
+        # 2. Finding lifecycle record from StateStore.
         finding = None
         if state_store and hasattr(state_store, "get_finding"):
             finding = state_store.get_finding(k)
 
-        # 3. Correlated SOC remediation task
+        # 3. Correlated SOC remediation task verification state.
         rem_task = soc_remediations.get(k)
 
-        # Determine whether risk is resolved and verified
+        # Determine whether unresolved risk remains active.
         risk_active = False
 
         if not check_ok:
-            # Cloud state is definitely vulnerable/failing check
+            # Cloud state itself is vulnerable or failed the verification check.
             risk_active = True
         else:
-            # Cloud check passed. Now verify workflow lifecycle integrity:
+            # Cloud check passed; now verify lifecycle & independent verification integrity.
             if finding is not None:
-                # If finding exists, it must be marked fixed and verified
                 if finding.get("status") != "fixed" or not finding.get("verified"):
                     risk_active = True
 
             if rem_task is not None:
-                # If a remediation task exists, it must be VERIFIED with PASS
                 from backend.soc.models import RemediationStatus, VerificationState
+
                 if (
                     rem_task.status != RemediationStatus.VERIFIED
                     or rem_task.verification_state != VerificationState.PASS
@@ -109,6 +130,6 @@ def compute_posture_score(
         if risk_active:
             total_penalty += weight
 
-    # Deduct penalty, clamped between 0 and 100
+    # Deduct penalty and clamp strictly within [0, 100].
     score = max(0, min(100, 100 - total_penalty))
     return score

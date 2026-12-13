@@ -1,3 +1,23 @@
+"""
+File: scripts/gitleaks_precommit.py
+
+Purpose:
+Pre-commit secret scanner protecting the repository from accidentally committing
+AWS keys, private keys, Telegram tokens, GitHub tokens, or hardcoded passwords.
+
+Why this file is used:
+Runs Gitleaks (via Docker or standalone CLI) against a clean staged Git snapshot,
+and falls back to a built-in Python regex scanner when Docker/Gitleaks are offline.
+
+Project module:
+Repository Security & Pre-Commit Gate (`scripts`)
+
+Interactions with other modules:
+- `.pre-commit-config.yaml`: Configures this script as a pre-commit hook.
+- `scripts/security/scan_secrets.py`: Companion full-repository secret scanner.
+"""
+
+# Standard library imports for OS paths, regex matching, temp snapshot handling, and subprocesses.
 import os
 from pathlib import Path
 import re

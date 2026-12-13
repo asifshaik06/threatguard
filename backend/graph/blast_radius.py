@@ -1,19 +1,40 @@
-"""Dynamic Attack Blast-Radius Engine for ThreatGuard.
-
-Calculates the lateral movement scope, accessible cloud assets, and potential
-administrative exposure if an IAM identity or cloud resource is compromised.
 """
+File: backend/graph/blast_radius.py
+
+Purpose:
+Calculates the transitive attack blast radius for any compromised IAM principal
+or cloud resource in the NetworkX capability graph.
+
+Why this file is used:
+When an IAM user or role is compromised, security teams must know not only what
+that identity owns directly, but everything reachable across multi-hop role
+assumptions and PassRole chains (`nx.descendants`).
+
+Project module:
+Backend IAM Capability Graph Layer (`backend.graph`)
+
+Interactions with other modules:
+- `backend/graph/iam_graph.py`: Reads the NetworkX `DiGraph` and `NodeType` enums.
+- `backend/graph/api.py`: Exposes blast-radius reports via `GET /api/graph/blast-radius/<target_id>`.
+- `backend/telemetry.py`: Incorporates blast-radius score into `/api/finding/<k>` composite risk.
+- `backend/scenarios/session.py`: Computes initial and post-remediation blast radius for lab runs.
+"""
+
+# Standard library imports for logging and typing.
 import logging
 from typing import Any, Dict, List, Optional, Set
+
+# Third-party NetworkX import for fast directed graph reachability (`nx.descendants`, `nx.shortest_path_length`).
 import networkx as nx
 
-from backend.graph.iam_graph import IAMCapabilityGraph, NodeType, EdgeType
+# Internal ThreatGuard IAM graph schema.
+from backend.graph.iam_graph import EdgeType, IAMCapabilityGraph, NodeType
 
 logger = logging.getLogger("threatguard.graph.blast_radius")
 
 
 class BlastRadiusReport:
-    """Encapsulates the blast radius assessment for a compromised identity or resource."""
+    """Data container holding blast-radius metrics, risk score, and mitigations for a node."""
 
     def __init__(
         self,
@@ -28,6 +49,7 @@ class BlastRadiusReport:
         severity: str,
         recommendations: List[str],
     ) -> None:
+        """Store computed reachability and scoring results for serialization."""
         self.target_id = target_id
         self.total_reachable_nodes = total_reachable_nodes
         self.reachable_principals = reachable_principals
@@ -40,6 +62,7 @@ class BlastRadiusReport:
         self.recommendations = recommendations
 
     def to_dict(self) -> Dict[str, Any]:
+        """Serialize the blast-radius report and plain-English summary into JSON format."""
         return {
             "target_id": self.target_id,
             "score": round(self.score, 1),
@@ -65,18 +88,28 @@ def calculate_blast_radius(
     graph_engine: IAMCapabilityGraph,
     principal_or_resource_id: str,
 ) -> BlastRadiusReport:
-    """Compute the transitive attack blast radius from a specified node.
+    """
+    Compute transitive attack blast radius from a specified IAM node or cloud resource.
+
+    How the 0-100 risk score is calculated:
+    - Up to 45 pts: Administrative role/principal reachable.
+    - Up to 30 pts: Sensitive resources (e.g., student PII buckets, audit buckets) exposed (15 pts each).
+    - Up to 15 pts: Lateral-movement principals reachable (5 pts each).
+    - Up to 10 pts: Total reachable cloud resources (3 pts each).
 
     Args:
-        graph_engine: IAMCapabilityGraph instance.
-        principal_or_resource_id: Identifier of the compromised node (e.g. 'user/intern-dev').
+        graph_engine: `IAMCapabilityGraph` instance containing the NetworkX `DiGraph`.
+        principal_or_resource_id: Starting node ID (e.g., `"user/intern-dev"`).
 
     Returns:
-        BlastRadiusReport with metrics, risk score, and mitigation recommendations.
+        `BlastRadiusReport` summarizing reachable nodes, max hop depth, severity, and fixes.
     """
     g = graph_engine.graph
     if not g.has_node(principal_or_resource_id):
-        logger.warning("Node %s not in graph for blast radius calculation.", principal_or_resource_id)
+        logger.warning(
+            "Node %s not in graph for blast radius calculation.",
+            principal_or_resource_id,
+        )
         return BlastRadiusReport(
             target_id=principal_or_resource_id,
             total_reachable_nodes=0,
@@ -90,11 +123,15 @@ def calculate_blast_radius(
             recommendations=["Verify entity exists in IAM inventory."],
         )
 
-    # Compute all reachable nodes via directed paths
+    # Compute all nodes reachable along directed capability edges using NetworkX BFS/DFS traversal.
     try:
         descendants = nx.descendants(g, principal_or_resource_id)
     except Exception as exc:
-        logger.error("Error calculating descendants for %s: %s", principal_or_resource_id, exc)
+        logger.error(
+            "Error calculating descendants for %s: %s",
+            principal_or_resource_id,
+            exc,
+        )
         descendants = set()
 
     reachable_nodes = descendants | {principal_or_resource_id}
@@ -122,40 +159,43 @@ def calculate_blast_radius(
             if is_sens:
                 sensitive_resources.append(node_id)
 
-        # Calculate shortest path depth from source
+        # Measure shortest-path hop depth from compromised root to this reachable node.
         if node_id != principal_or_resource_id:
             try:
-                path_len = nx.shortest_path_length(g, principal_or_resource_id, node_id)
+                path_len = nx.shortest_path_length(
+                    g,
+                    principal_or_resource_id,
+                    node_id,
+                )
                 if path_len > max_depth:
                     max_depth = path_len
             except nx.NetworkXNoPath:
                 pass
 
-    # Score calculation (0 - 100)
+    # Quantitative blast-radius score (clamped to 5.0 - 100.0).
     score: float = 0.0
 
-    # 1. Admin escalation exposure: up to 45 points
+    # 1. Admin escalation exposure: up to 45 points.
     if admin_reachable:
-        # Shorter distance to admin -> higher immediate threat
         score += 45.0
     elif any("admin" in p.lower() for p in reachable_principals):
         score += 30.0
 
-    # 2. Sensitive resource exposure: up to 30 points
+    # 2. Sensitive resource exposure: up to 30 points.
     sens_count = len(sensitive_resources)
     score += min(30.0, sens_count * 15.0)
 
-    # 3. Lateral movement capability: up to 15 points
+    # 3. Lateral movement capability: up to 15 points.
     princ_count = len(reachable_principals)
     score += min(15.0, princ_count * 5.0)
 
-    # 4. Total reachable resources: up to 10 points
+    # 4. Total reachable resources: up to 10 points.
     res_count = len(reachable_resources)
     score += min(10.0, res_count * 3.0)
 
     score = min(100.0, max(5.0, score))
 
-    # Severity classification
+    # Severity classification based on score and administrative reachability.
     if score >= 75.0 or admin_reachable:
         severity = "Critical"
     elif score >= 50.0:
@@ -165,16 +205,24 @@ def calculate_blast_radius(
     else:
         severity = "Low"
 
-    # Actionable remediation recommendations
+    # Generate actionable remediation recommendations tailored to discovered exposures.
     recommendations: List[str] = []
     if admin_reachable:
-        recommendations.append("Immediately revoke privilege-escalation trust policies leading to AdministratorAccess.")
+        recommendations.append(
+            "Immediately revoke privilege-escalation trust policies leading to AdministratorAccess."
+        )
     if sensitive_resources:
-        recommendations.append(f"Restrict IAM permissions to sensitive resources: {', '.join(sensitive_resources)}.")
+        recommendations.append(
+            f"Restrict IAM permissions to sensitive resources: {', '.join(sensitive_resources)}."
+        )
     if reachable_principals:
-        recommendations.append("Apply Service Control Policies (SCPs) and permission boundaries to limit role assumption.")
+        recommendations.append(
+            "Apply Service Control Policies (SCPs) and permission boundaries to limit role assumption."
+        )
     if max_depth > 1:
-        recommendations.append(f"Break multi-hop lateral movement chains ({max_depth} hops identified).")
+        recommendations.append(
+            f"Break multi-hop lateral movement chains ({max_depth} hops identified)."
+        )
 
     return BlastRadiusReport(
         target_id=principal_or_resource_id,

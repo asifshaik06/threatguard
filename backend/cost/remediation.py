@@ -1,13 +1,37 @@
-"""Cost Optimization Remediation Integration with ThreatGuard HITL Workflow.
-
-Connects Cost Intelligence findings to SOCStore remediation tasks, enforcing
-human approval before execution in the local Moto simulator, independent
-post-fix verification, and tamper-evident audit logging.
 """
+File: backend/cost/remediation.py
+
+Purpose:
+Bridges Cost Optimization findings (`FIN-*`) into ThreatGuard's Human-in-the-Loop
+(HITL) SOC remediation queue and provides Moto executors + independent verifiers.
+
+Why this file is used:
+Cost optimizations (deleting unattached EBS volumes, rightsizing EC2 instances,
+adding S3 lifecycle rules, or tagging resources) can affect running workloads. This
+module enforces human approval in `SOCStore` before execution and verifies the
+resulting Moto resource state independently afterwards.
+
+Project module:
+Backend Cost Intelligence & FinOps Layer (`backend.cost`)
+
+Interactions with other modules:
+- `backend/aws_guard.py`: Enforces `is_live_aws`, `is_dry_run`, and `safe_execute_remediation`.
+- `backend/soc/models.py` & `backend/soc/store.py`: Creates and summarizes `RemediationTask` objects.
+- `backend/soc/api.py`: Calls `build_cost_executor_and_verifier` when applying/verifying `FIN-*` tasks.
+- `backend/cost/api.py`: Calls `create_cost_remediation_task` at `POST /api/cost/findings/<id>/remediate`.
+"""
+
+# Standard library imports for logging and typing annotations.
 import logging
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from backend.aws_guard import get_aws_client, is_dry_run, is_live_aws, safe_execute_remediation
+# Internal ThreatGuard safety guards and SOC task models.
+from backend.aws_guard import (
+    get_aws_client,
+    is_dry_run,
+    is_live_aws,
+    safe_execute_remediation,
+)
 from backend.soc.models import RemediationStatus, RemediationTask, VerificationState
 
 logger = logging.getLogger("threatguard.cost.remediation")

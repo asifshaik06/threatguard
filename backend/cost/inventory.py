@@ -1,15 +1,31 @@
-"""Guarded Moto / AWS Resource Inventory Collector for Cost Intelligence.
-
-Collects real resource metadata strictly from the configured local Moto simulator
-(via `backend.aws_guard.get_aws_client`) or explicitly injected test clients,
-combined with ThreatGuard's existing CloudTrail telemetry and IAM capability graph.
-
-Never fabricates resource records or pricing inputs when fields or services are unavailable.
 """
+File: backend/cost/inventory.py
+
+Purpose:
+Collects normalized cloud resource inventory across EC2, EBS, S3, IAM, and CloudTrail
+from the local Moto simulator (or guarded Live AWS / injected test clients).
+
+Why this file is used:
+Cost estimation and FinOps optimization require accurate resource counts, instance types,
+volume sizes, attachment state, and S3 byte totals without ever fabricating fake
+resources when Moto is offline or a field is unavailable.
+
+Project module:
+Backend Cost Intelligence & FinOps Layer (`backend.cost`)
+
+Interactions with other modules:
+- `backend/aws_guard.py`: Uses `get_aws_client`, `is_live_aws`, `is_simulator_available`, `resolve_account_id`.
+- `backend/state.py`: Reads CloudTrail telemetry summary from `StateStore`.
+- `backend/graph/iam_graph.py`: Reads edge count context from `IAMCapabilityGraph`.
+- `backend/cost/reports.py`: Calls `collect_resource_inventory` as Stage 1 of the FinOps pipeline.
+"""
+
+# Standard library imports for UTC timestamps, logging, and typing annotations.
 from datetime import datetime, timezone
 import logging
 from typing import Any, Dict, List, Optional
 
+# Internal ThreatGuard AWS safety guard helpers.
 from backend.aws_guard import (
     get_aws_client,
     is_live_aws,

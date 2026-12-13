@@ -1,8 +1,25 @@
-"""Configurable AWS Pricing Dataset Loader & Lookup Engine.
-
-Keeps pricing metadata, regional unit rates, effective dates, and estimation
-assumptions cleanly separated from resource inventory and estimation logic.
 """
+File: backend/cost/pricing.py
+
+Purpose:
+Loads and indexes configurable regional AWS unit-pricing rules (`PricingCatalog`).
+
+Why this file is used:
+Hardcoding prices inside estimation code makes updates fragile. Keeping rates,
+effective dates, currency, and downsize targets in `pricing_dataset.json` lets
+ThreatGuard remain assumption-transparent and configurable without code edits.
+
+Project module:
+Backend Cost Intelligence & FinOps Layer (`backend.cost`)
+
+Interactions with other modules:
+- `backend/cost/pricing_dataset.json`: Default regional AWS rate dataset loaded by `load_pricing_catalog`.
+- `backend/cost/estimator.py`: Calls `catalog.lookup(service, resource_type, region)`.
+- `backend/cost/optimizer.py`: Looks up EC2 downsize targets and S3 Standard vs IA rates.
+- `backend/cost/api.py`: Exposes catalog metadata and entries at `GET /api/cost/pricing`.
+"""
+
+# Standard library imports: dataclasses for immutable pricing rules, json & os for loading rates.
 from dataclasses import dataclass, field
 import json
 import os

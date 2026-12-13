@@ -1,17 +1,36 @@
-"""REST API Endpoints for ThreatGuard Cost Intelligence & Cost Optimization.
-
-Provides:
-- GET  /api/cost/overview             Live inventory, cost estimation, breakdown, findings & comparison
-- GET  /api/cost/pricing              Configurable pricing dataset metadata & rates
-- GET  /api/cost/reports              List generated Cost Optimization Reports
-- GET  /api/cost/reports/<report_id>  Retrieve immutable historical report snapshot
-- POST /api/cost/reports/generate     Generate & persist a new Cost Optimization Report
-- POST /api/cost/findings/<id>/remediate  Propose HITL remediation task in SOCStore
 """
+File: backend/cost/api.py
+
+Purpose:
+Registers Flask REST API endpoints for ThreatGuard's Cloud Cost Intelligence and
+AWS Cost Optimization (FinOps) subsystem.
+
+Why this file is used:
+Exposes live Moto/AWS cost estimation, configurable regional pricing metadata,
+11-section Cost Optimization Report generation & persistence, FinOps HITL remediation
+staging, and optional demo resource loading/resetting to the `#cost` dashboard view.
+
+Project module:
+Backend Cost Intelligence & FinOps Layer (`backend.cost`)
+
+Interactions with other modules:
+- `app.py`: Calls `register_cost_api(app, context)`.
+- `backend/cost/reports.py`: Builds cost snapshots and 11-section FinOps reports.
+- `backend/cost/pricing.py`: Loads the configurable regional pricing catalog.
+- `backend/cost/remediation.py`: Stages `FIN-*` optimization tasks into `SOCStore`.
+- `backend/cost/demo_scenario.py`: Manages optional `ThreatGuardScenario=finops-demo` resources.
+- `backend/state.py`: Persists and lists historical cost reports in SQLite.
+- `backend/security.py`: Protects `POST` endpoints with `@require_auth`.
+"""
+
+# Standard library imports for logging and typing annotations.
 import logging
 from typing import Any, Dict, List, Optional
+
+# Third-party Flask imports for route registration and JSON request/response handling.
 from flask import Flask, jsonify, request
 
+# Internal ThreatGuard FinOps and security modules.
 from backend.cost.demo_scenario import (
     inspect_finops_demo_scenario,
     load_finops_demo_scenario,
