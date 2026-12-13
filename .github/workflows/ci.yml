@@ -171,6 +171,12 @@ jobs:
           print(f"SMOKE_IDLE_MEM: {idle_mem}")
           print(f"SMOKE_POST_MIX_MEM: {post_mem_raw} ({mem_mb:.1f} MB)")
           print(f"SMOKE_REQUEST_COUNT: {len(latencies)} p50={ordered[len(ordered)//2]*1000:.1f}ms p95={p95*1000:.1f}ms max={ordered[-1]*1000:.1f}ms")
+          print(
+              f"::notice title=Smoke Metrics::"
+              f"idle={idle_mem} | post_mix={post_mem_raw} ({mem_mb:.1f} MB) | "
+              f"requests={len(latencies)} p50={ordered[len(ordered)//2]*1000:.1f}ms "
+              f"p95={p95*1000:.1f}ms max={ordered[-1]*1000:.1f}ms"
+          )
 
           assert mem_mb <= 400.0, f"Memory {mem_mb:.1f} MB exceeded 400 MB budget"
           assert p95 <= 3.0, f"p95 latency {p95:.3f}s exceeded 3.0 s budget"
