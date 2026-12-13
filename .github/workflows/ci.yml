@@ -70,7 +70,7 @@ jobs:
           "
 
       - name: Run Trivy container vulnerability scan
-        uses: aquasecurity/trivy-action@18f2510ee396bbf400402947b394f2dd8c87dbb0 # v0.29.0
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: threatguard-ci
           format: table
@@ -190,7 +190,6 @@ jobs:
         uses: zaproxy/action-baseline@66042c8e7e24680119199a017e5b0e8603bf4dae # v0.12.0
         with:
           target: http://127.0.0.1:8000
-          docker_name: threatguard-ci
           cmd_options: "-l PASS"
           fail_action: true
           allow_issue_writing: false
