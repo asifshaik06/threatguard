@@ -74,6 +74,10 @@ class StateStore:
         self._anom: Dict[str, bool] = {"on": False}
         self._resource_ids: Dict[str, str] = {}
         self._ev_seq: int = 0
+        self._demo_last_activity_ts: float = time.time()
+        self._demo_reset_banner_until: float = 0.0
+        self._demo_auto_reset_count: int = 0
+        self._demo_dirty: bool = False
 
         # Initialize SQLite database in Write-Ahead Logging (WAL) mode for concurrent reads.
         self._db = sqlite3.connect(self._db_path, check_same_thread=check_same_thread)
@@ -586,6 +590,43 @@ class StateStore:
             return json.loads(row[0])
         except Exception:
             return None
+
+    def record_demo_activity(self, is_mutation: bool = False) -> None:
+        """Update last demo activity timestamp and dirty flag."""
+        with self._lock:
+            self._demo_last_activity_ts = time.time()
+            if is_mutation:
+                self._demo_dirty = True
+
+    def should_auto_reset_demo(self, idle_seconds: float) -> bool:
+        """Return True if hosted demo sandbox has dirty state older than idle_seconds."""
+        with self._lock:
+            if not self._demo_dirty:
+                return False
+            return (time.time() - self._demo_last_activity_ts) > idle_seconds
+
+    def reset_volatile_demo_state(self, banner_ttl: float = 120.0) -> int:
+        """Clear volatile in-memory findings/events/anomalies and activate reset banner."""
+        now = time.time()
+        with self._lock:
+            self._findings.clear()
+            self._events.clear()
+            self._evlog.clear()
+            self._anom["on"] = False
+            self._ev_seq = 0
+            self._demo_dirty = False
+            self._demo_last_activity_ts = now
+            self._demo_reset_banner_until = now + banner_ttl
+            self._demo_auto_reset_count += 1
+            return self._demo_auto_reset_count
+
+    def get_demo_reset_status(self) -> Dict[str, Any]:
+        """Return auto-reset banner active flag and total count for UI banner."""
+        with self._lock:
+            return {
+                "demo_reset_banner": time.time() < self._demo_reset_banner_until,
+                "demo_auto_reset_count": self._demo_auto_reset_count,
+            }
 
     def close(self) -> None:
         """Safely close the underlying SQLite database connection."""

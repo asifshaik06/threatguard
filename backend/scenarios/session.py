@@ -52,12 +52,17 @@ class ScenarioSessionManager:
         self._graphs: Dict[str, IAMCapabilityGraph] = {}
         self._lock = threading.RLock()
 
-    def create_run(self, definition: ScenarioDefinition) -> ScenarioRun:
+    def create_run(
+        self,
+        definition: ScenarioDefinition,
+        owner_session_id: Optional[str] = None,
+    ) -> ScenarioRun:
         """
         Create a new isolated scenario run, build its graph, and perform initial analysis.
 
         Args:
             definition: Predefined or custom `ScenarioDefinition` blueprint.
+            owner_session_id: Optional session ID scoping demo visitor access.
 
         Returns:
             Analyzed `ScenarioRun` instance with `paths`, `blast_radius`, and `findings`.
@@ -76,6 +81,7 @@ class ScenarioSessionManager:
                 scenario_id=definition.id,
                 scenario_name=definition.name,
                 status=RunStatus.INITIALIZED,
+                owner_session_id=owner_session_id,
                 definition=definition,
             )
             self._runs[run_id] = run
@@ -93,8 +99,8 @@ class ScenarioSessionManager:
         with self._lock:
             return self._graphs.get(run_id)
 
-    def list_runs(self) -> List[Dict[str, Any]]:
-        """Return lightweight summary metadata for all active scenario runs."""
+    def list_runs(self, owner_session_id: Optional[str] = None) -> List[Dict[str, Any]]:
+        """Return lightweight summary metadata for active scenario runs (optionally filtered by owner)."""
         with self._lock:
             return [
                 {
@@ -108,6 +114,7 @@ class ScenarioSessionManager:
                     "remediated": r.remediation_applied is not None,
                 }
                 for r in self._runs.values()
+                if owner_session_id is None or r.owner_session_id == owner_session_id
             ]
 
     def analyze_run(

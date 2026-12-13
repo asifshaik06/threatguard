@@ -222,6 +222,7 @@ class ScenarioRun(BaseModel):
     scenario_name: str
     status: RunStatus = RunStatus.INITIALIZED
     created_at: str = Field(default_factory=lambda: time.strftime("%Y-%m-%d %H:%M:%S"))
+    owner_session_id: Optional[str] = Field(default=None, exclude=True)
     definition: ScenarioDefinition
     findings: List[ScenarioFinding] = Field(default_factory=list)
     paths: List[Dict[str, Any]] = Field(default_factory=list)

@@ -48,7 +48,13 @@ from backend.scenarios.session import (
     ScenarioSessionManager,
     scenario_session_manager,
 )
-from backend.security import require_auth
+from backend.security import (
+    get_request_session_id,
+    is_admin_authenticated,
+    is_demo_mode,
+    require_auth,
+    run_with_heavy_op_limit,
+)
 
 logger = logging.getLogger("threatguard.scenarios.api")
 
@@ -105,95 +111,123 @@ def register_scenarios_api(
 
         return jsonify(scenario_def.model_dump())
 
+    def _check_run_owner(run_id: str) -> Any:
+        """Return 403 JSON response if demo visitor accesses another visitor's scenario run."""
+        if not is_demo_mode() or is_admin_authenticated(request):
+            return None
+        run = mgr.get_run(run_id)
+        if not run:
+            return None
+        caller_sid = get_request_session_id(request)
+        if run.owner_session_id and run.owner_session_id != caller_sid:
+            return (
+                jsonify(
+                    {
+                        "ok": False,
+                        "error": "Forbidden: Scenario run belongs to a different visitor session.",
+                    }
+                ),
+                403,
+            )
+        return None
+
     # 3. POST /api/scenarios/<scenario_id>/launch - Launch isolated run
     @app.post("/api/scenarios/<scenario_id>/launch")
-    @require_auth
+    @require_auth(allow_demo=True)
     def launch_scenario(scenario_id: str) -> Any:
         """Launch an isolated scenario graph run and stage a linked SOC remediation task."""
         scenario_def = get_scenario_by_id(scenario_id)
         if not scenario_def:
             return jsonify({"error": f"Scenario '{scenario_id}' not found."}), 404
 
-        run = mgr.create_run(scenario_def)
+        owner_sid = get_request_session_id(request)
 
-        # Register persistent remediation task in SOC layer so it appears in #remediation.
-        try:
-            from backend.soc.store import soc_store
+        def _launch() -> Any:
+            run = mgr.create_run(scenario_def, owner_session_id=owner_sid)
 
-            exp_rem = scenario_def.expected_remediation or {
-                "type": "generic_remediation"
-            }
-            target_res = (
-                exp_rem.get("target")
-                or exp_rem.get("intermediate_hop")
-                or scenario_def.id
-            )
-            diff_str = (
-                scenario_def.difficulty.value
-                if hasattr(scenario_def.difficulty, "value")
-                else str(scenario_def.difficulty)
-            )
-            sev_map = {
-                "beginner": "Low",
-                "intermediate": "High",
-                "advanced": "Critical",
-                "expert": "Critical",
-            }
-            sev_val = sev_map.get(diff_str.lower(), "High")
+            # Register persistent remediation task in SOC layer so it appears in #remediation.
+            try:
+                from backend.soc.store import soc_store
 
-            soc_store.create_remediation_task(
-                title=f"Lab Scenario Remediation: {scenario_def.name}",
-                affected_resource=target_res,
-                recommended_action=(
-                    f"Apply {exp_rem.get('type', 'generic_remediation')} to sever attack path."
-                ),
-                technical_explanation=(
-                    f"Scenario '{scenario_def.id}' identified {len(run.paths)} potential IAM "
-                    f"escalation paths with blast radius score {run.blast_radius.get('score', 0.0)}."
-                ),
-                why_it_matters=scenario_def.learning_objective,
-                proposed_change=exp_rem,
-                severity=sev_val,
-                related_finding_id=f"lab-{scenario_def.id}",
-                scenario_id=scenario_def.id,
-                run_id=run.run_id,
-                before_config={
-                    "scenario_id": scenario_def.id,
-                    "run_id": run.run_id,
-                    "attack_paths": len(run.paths),
-                    "blast_radius_score": run.blast_radius.get("score", 0.0),
-                    "admin_reachable": run.blast_radius.get("admin_reachable", False),
-                },
-                rollback_plan=f"Reset scenario run {run.run_id} to initial baseline graph.",
-            )
-        except Exception as _sync_err:
-            logger.warning(
-                "Failed creating SOC remediation task for scenario %s: %s",
-                scenario_id,
-                _sync_err,
-            )
-
-        return (
-            jsonify(
-                {
-                    "message": (
-                        f"Scenario '{scenario_def.name}' launched successfully in isolated state."
-                    ),
-                    "run_id": run.run_id,
-                    "scenario_id": run.scenario_id,
-                    "status": run.status.value,
-                    "findings_count": len(run.findings),
-                    "paths_count": len(run.paths),
-                    "blast_radius_score": run.blast_radius.get("score", 0.0),
+                exp_rem = scenario_def.expected_remediation or {
+                    "type": "generic_remediation"
                 }
-            ),
-            201,
-        )
+                target_res = (
+                    exp_rem.get("target")
+                    or exp_rem.get("intermediate_hop")
+                    or scenario_def.id
+                )
+                diff_str = (
+                    scenario_def.difficulty.value
+                    if hasattr(scenario_def.difficulty, "value")
+                    else str(scenario_def.difficulty)
+                )
+                sev_map = {
+                    "beginner": "Low",
+                    "intermediate": "High",
+                    "advanced": "Critical",
+                    "expert": "Critical",
+                }
+                sev_val = sev_map.get(diff_str.lower(), "High")
+
+                soc_store.create_remediation_task(
+                    title=f"Lab Scenario Remediation: {scenario_def.name}",
+                    affected_resource=target_res,
+                    recommended_action=(
+                        f"Apply {exp_rem.get('type', 'generic_remediation')} to sever attack path."
+                    ),
+                    technical_explanation=(
+                        f"Scenario '{scenario_def.id}' identified {len(run.paths)} potential IAM "
+                        f"escalation paths with blast radius score {run.blast_radius.get('score', 0.0)}."
+                    ),
+                    why_it_matters=scenario_def.learning_objective,
+                    proposed_change=exp_rem,
+                    severity=sev_val,
+                    related_finding_id=f"lab-{scenario_def.id}",
+                    scenario_id=scenario_def.id,
+                    run_id=run.run_id,
+                    before_config={
+                        "scenario_id": scenario_def.id,
+                        "run_id": run.run_id,
+                        "attack_paths": len(run.paths),
+                        "blast_radius_score": run.blast_radius.get("score", 0.0),
+                        "admin_reachable": run.blast_radius.get("admin_reachable", False),
+                    },
+                    rollback_plan=f"Reset scenario run {run.run_id} to initial baseline graph.",
+                )
+            except Exception as _sync_err:
+                logger.warning(
+                    "Failed creating SOC remediation task for scenario %s: %s",
+                    scenario_id,
+                    _sync_err,
+                )
+
+            return (
+                jsonify(
+                    {
+                        "message": (
+                            f"Scenario '{scenario_def.name}' launched successfully in isolated state."
+                        ),
+                        "run_id": run.run_id,
+                        "scenario_id": run.scenario_id,
+                        "status": run.status.value,
+                        "findings_count": len(run.findings),
+                        "paths_count": len(run.paths),
+                        "blast_radius_score": run.blast_radius.get("score", 0.0),
+                    }
+                ),
+                201,
+            )
+
+        return run_with_heavy_op_limit(_launch)
 
     # 4. GET /api/scenarios/runs/<run_id> - Run state & ECharts graph
     @app.get("/api/scenarios/runs/<run_id>")
     def get_run_state(run_id: str) -> Any:
         """Retrieve current execution state, findings, paths, and ECharts graph for `run_id`."""
+        denied = _check_run_owner(run_id)
+        if denied is not None:
+            return denied
         run = mgr.get_run(run_id)
         if not run:
             return jsonify({"error": f"Scenario run '{run_id}' not found."}), 404
@@ -214,9 +248,12 @@ def register_scenarios_api(
 
     # 5. POST /api/scenarios/runs/<run_id>/analyze - Re-analyze graph
     @app.post("/api/scenarios/runs/<run_id>/analyze")
-    @require_auth
+    @require_auth(allow_demo=True)
     def reanalyze_run(run_id: str) -> Any:
         """Re-run pathfinding and policy evaluation on the isolated run graph."""
+        denied = _check_run_owner(run_id)
+        if denied is not None:
+            return denied
         payload = request.get_json(silent=True) or {}
         context = payload.get("context", {})
 
@@ -236,9 +273,12 @@ def register_scenarios_api(
 
     # 6. POST /api/scenarios/runs/<run_id>/remediate - Apply simulated fix
     @app.post("/api/scenarios/runs/<run_id>/remediate")
-    @require_auth
+    @require_auth(allow_demo=True)
     def remediate_run(run_id: str) -> Any:
         """Apply a simulated remediation action to `run_id` and sync SOC verification."""
+        denied = _check_run_owner(run_id)
+        if denied is not None:
+            return denied
         payload = request.get_json(silent=True) or {}
         action = payload.get("action")
         if (
@@ -288,15 +328,18 @@ def register_scenarios_api(
         except Exception as exc:
             logger.error("Error applying remediation on run %s: %s", run_id, exc)
             return (
-                jsonify({"error": f"Failed to apply remediation: {str(exc)}"}),
+                jsonify({"error": "Failed to apply scenario remediation."}),
                 500,
             )
 
     # 7. POST /api/scenarios/runs/<run_id>/verify - Verify post-remediation security state
     @app.post("/api/scenarios/runs/<run_id>/verify")
-    @require_auth
+    @require_auth(allow_demo=True)
     def verify_run(run_id: str) -> Any:
         """Inspect post-remediation verification status and remaining attack paths."""
+        denied = _check_run_owner(run_id)
+        if denied is not None:
+            return denied
         try:
             result = verify_remediation_state(mgr, run_id)
             return jsonify(result)
@@ -305,9 +348,12 @@ def register_scenarios_api(
 
     # 8. POST /api/scenarios/runs/<run_id>/reset - Reset run to initial state
     @app.post("/api/scenarios/runs/<run_id>/reset")
-    @require_auth
+    @require_auth(allow_demo=True)
     def reset_run(run_id: str) -> Any:
         """Reset an isolated scenario run back to its initial vulnerable graph."""
+        denied = _check_run_owner(run_id)
+        if denied is not None:
+            return denied
         try:
             run = mgr.reset_run(run_id)
             return jsonify(
@@ -326,7 +372,7 @@ def register_scenarios_api(
 
     # 9. POST /api/scenarios/custom - Build & analyze dynamic custom scenario
     @app.post("/api/scenarios/custom")
-    @require_auth
+    @require_auth(allow_demo=True)
     def create_custom_scenario() -> Any:
         """Validate a user-built scenario topology with Pydantic and run immediate analysis."""
         payload = request.get_json(silent=True)
@@ -360,27 +406,32 @@ def register_scenarios_api(
                 422,
             )
 
-        run = mgr.create_run(custom_def)
-        graph = mgr.get_graph(run.run_id)
+        owner_sid = get_request_session_id(request)
 
-        return (
-            jsonify(
-                {
-                    "message": "Custom scenario built and analyzed successfully.",
-                    "run_id": run.run_id,
-                    "status": run.status.value,
-                    "findings": [f.model_dump() for f in run.findings],
-                    "paths": run.paths,
-                    "blast_radius": run.blast_radius,
-                    "graph": graph.export_echarts() if graph else {},
-                }
-            ),
-            201,
-        )
+        def _create_custom() -> Any:
+            run = mgr.create_run(custom_def, owner_session_id=owner_sid)
+            graph = mgr.get_graph(run.run_id)
+
+            return (
+                jsonify(
+                    {
+                        "message": "Custom scenario built and analyzed successfully.",
+                        "run_id": run.run_id,
+                        "status": run.status.value,
+                        "findings": [f.model_dump() for f in run.findings],
+                        "paths": run.paths,
+                        "blast_radius": run.blast_radius,
+                        "graph": graph.export_echarts() if graph else {},
+                    }
+                ),
+                201,
+            )
+
+        return run_with_heavy_op_limit(_create_custom)
 
     # 10. POST /api/scenarios/validate-policy - Real-time policy validation
     @app.post("/api/scenarios/validate-policy")
-    @require_auth
+    @require_auth(allow_demo=True)
     def validate_policy() -> Any:
         """Validate custom IAM policy statements and flag wildcard or broad-privilege risks."""
         payload = request.get_json(silent=True)

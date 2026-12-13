@@ -27,20 +27,29 @@ const Views = (() => {
 
   // Client-side authentication and CSRF state synchronized with /api/auth/session.
   window.CG_IS_OPERATOR = false;
+  window.CG_IS_DEMO = false;
   window.CG_CSRF_TOKEN = null;
+  window._DEMO_RESET_BANNER_SHOWN = 0;
 
-  // Query Flask /api/auth/session to discover whether the current browser holds
-  // an authenticated operator cookie and retrieve its paired CSRF token.
+  // Query Flask /api/auth/session to discover session role and CSRF token.
   const checkAuthSession = async () => {
   try {
     const s = await (await fetch("/api/auth/session", { credentials: "include" })).json();
     if (s && s.ok) {
       window.CG_IS_OPERATOR = Boolean(s.authenticated && s.role === "operator");
+      window.CG_IS_DEMO = Boolean(s.authenticated && s.role === "demo");
       window.CG_CSRF_TOKEN = s.csrf_token || null;
+      if (s.demo_reset_banner && s.demo_auto_reset_count && s.demo_auto_reset_count !== window._DEMO_RESET_BANNER_SHOWN) {
+        window._DEMO_RESET_BANNER_SHOWN = s.demo_auto_reset_count;
+        if (window.showToast) {
+          window.showToast("Demo sandbox auto-reset after inactivity.", "in");
+        }
+      }
       updateAuthUI();
     }
   } catch (e) {
     window.CG_IS_OPERATOR = false;
+    window.CG_IS_DEMO = false;
     window.CG_CSRF_TOKEN = null;
     updateAuthUI();
   }
@@ -55,7 +64,11 @@ const updateAuthUI = () => {
     if (window.CG_IS_OPERATOR) {
       badge.textContent = "[OPERATOR]";
       badge.className = "tg ok";
-      badge.title = "Authenticated Security Operator (Write & Remediation Permitted)";
+      badge.title = "Authenticated Security Operator (Full Admin & Write Permitted)";
+    } else if (window.CG_IS_DEMO) {
+      badge.textContent = "[DEMO SANDBOX]";
+      badge.className = "tg in";
+      badge.title = "Interactive Demo Sandbox Session (Simulated Actions Permitted; Admin Reset Locked)";
     } else {
       badge.textContent = "[PUBLIC DEMO]";
       badge.className = "tg in";

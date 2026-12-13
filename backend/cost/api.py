@@ -43,7 +43,7 @@ from backend.cost.reports import (
     build_cost_intelligence_snapshot,
     generate_cost_report,
 )
-from backend.security import require_auth
+from backend.security import require_auth, run_with_heavy_op_limit
 
 logger = logging.getLogger("threatguard.cost.api")
 
@@ -200,7 +200,7 @@ def register_cost_api(app: Flask, context: Dict[str, Any]) -> None:
         return jsonify(report)
 
     @app.post("/api/cost/reports/generate")
-    @require_auth
+    @require_auth(allow_demo=True)
     def generate_cost_report_endpoint() -> Any:
         """Generate and persist a dynamic Cost Optimization Report."""
         payload = request.get_json(silent=True) or {}
@@ -226,27 +226,36 @@ def register_cost_api(app: Flask, context: Dict[str, Any]) -> None:
             return jsonify({"ok": False, "error": str(exc)}), 400
 
         deps = _deps()
-        report = generate_cost_report(
-            clients=deps["clients"],
-            state_store=deps["state_store"],
-            iam_graph=deps["iam_graph"],
-            soc_store=deps["soc_store"],
-            catalog=deps["catalog"],
-            operating_hours_per_month=hours,
-            service_filter=service_filter,
-            region_filter=region_filter,
-            regions=regions,
-            reporting_period=period,
-            persist=True,
-        )
-        return jsonify({
-            "ok": True,
-            "report_id": report["report_information"]["report_id"],
-            "report": report,
-        }), 201
+
+        def _gen_report() -> Any:
+            report = generate_cost_report(
+                clients=deps["clients"],
+                state_store=deps["state_store"],
+                iam_graph=deps["iam_graph"],
+                soc_store=deps["soc_store"],
+                catalog=deps["catalog"],
+                operating_hours_per_month=hours,
+                service_filter=service_filter,
+                region_filter=region_filter,
+                regions=regions,
+                reporting_period=period,
+                persist=True,
+            )
+            return (
+                jsonify(
+                    {
+                        "ok": True,
+                        "report_id": report["report_information"]["report_id"],
+                        "report": report,
+                    }
+                ),
+                201,
+            )
+
+        return run_with_heavy_op_limit(_gen_report)
 
     @app.post("/api/cost/findings/<finding_id>/remediate")
-    @require_auth
+    @require_auth(allow_demo=True)
     def propose_cost_remediation(finding_id: str) -> Any:
         """Stage a Cost Optimization finding into the SOC HITL remediation queue."""
         deps = _deps()
@@ -294,23 +303,27 @@ def register_cost_api(app: Flask, context: Dict[str, Any]) -> None:
         return jsonify(status)
 
     @app.post("/api/cost/demo-scenario/load")
-    @require_auth
+    @require_auth(allow_demo=True)
     def load_finops_demo_scenario_endpoint() -> Any:
         """Idempotently provision optional FinOps demo resources in Moto."""
         deps = _deps()
-        try:
-            status = load_finops_demo_scenario(
-                clients=deps["clients"],
-                state_store=deps["state_store"],
-            )
-            return jsonify({"ok": True, **status}), 201
-        except PermissionError as exc:
-            return jsonify({"ok": False, "error": str(exc)}), 403
-        except ConnectionError as exc:
-            return jsonify({"ok": False, "error": str(exc)}), 503
-        except Exception as exc:
-            logger.error("Failed loading FinOps demo scenario: %s", exc)
-            return jsonify({"ok": False, "error": "Failed loading FinOps demo scenario."}), 500
+
+        def _load_finops() -> Any:
+            try:
+                status = load_finops_demo_scenario(
+                    clients=deps["clients"],
+                    state_store=deps["state_store"],
+                )
+                return jsonify({"ok": True, **status}), 201
+            except PermissionError as exc:
+                return jsonify({"ok": False, "error": str(exc)}), 403
+            except ConnectionError as exc:
+                return jsonify({"ok": False, "error": str(exc)}), 503
+            except Exception as exc:
+                logger.error("Failed loading FinOps demo scenario: %s", exc)
+                return jsonify({"ok": False, "error": "Failed loading FinOps demo scenario."}), 500
+
+        return run_with_heavy_op_limit(_load_finops)
 
     @app.post("/api/cost/demo-scenario/reset")
     @require_auth

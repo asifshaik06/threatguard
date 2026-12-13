@@ -28,6 +28,7 @@ Interactions with other modules:
 import csv
 import glob
 import hashlib
+import io
 import json
 import logging
 import os
@@ -35,7 +36,7 @@ import time
 from typing import Any, Callable, Dict, Optional
 
 # Third-party imports: Flask for route registration and JSON responses; joblib to read the trusted Model Card.
-from flask import Flask, jsonify, request
+from flask import Flask, jsonify, make_response, request
 import joblib
 
 # Internal ThreatGuard modules for safe execution, authentication/redaction, and central state storage.
@@ -232,7 +233,7 @@ def register(app: Flask, g: Dict[str, Any]) -> None:
     # ---- Flask API Endpoints ----
 
     @app.post("/api/rollback/<k>")
-    @require_auth
+    @require_auth(allow_demo=True)
     def rollback(k: str) -> Any:
         """Roll back a previously applied remediation if cloud state has not drifted since fix."""
         if k not in R:
@@ -268,6 +269,54 @@ def register(app: Flask, g: Dict[str, Any]) -> None:
         q = request.args.get("q", "")
         res = store.query_audit_trail(query=q, limit=200)
         return jsonify(res)
+
+    @app.get("/api/audit/export")
+    @require_auth
+    def export_audit_ledger() -> Any:
+        """Admin-only download of the tamper-evident audit ledger in JSON or CSV format."""
+        fmt = (request.args.get("format") or "json").strip().lower()
+        res = store.query_audit_trail(limit=10000)
+        if fmt == "csv":
+            buf = io.StringIO()
+            writer = csv.writer(buf)
+            writer.writerow(["index", "text", "hash"])
+            for row in res.get("rows", []):
+                writer.writerow(
+                    [
+                        row.get("i", ""),
+                        redact_sensitive_data(str(row.get("text", ""))),
+                        row.get("hash", ""),
+                    ]
+                )
+            resp = make_response(buf.getvalue())
+            resp.headers["Content-Type"] = "text/csv; charset=utf-8"
+            resp.headers["Content-Disposition"] = (
+                "attachment; filename=threatguard_audit_ledger.csv"
+            )
+            resp.headers["Cache-Control"] = "no-store"
+            return resp
+
+        safe_rows = [
+            {
+                "i": r.get("i"),
+                "text": redact_sensitive_data(str(r.get("text", ""))),
+                "hash": r.get("hash"),
+            }
+            for r in res.get("rows", [])
+        ]
+        payload = {
+            "chain_ok": res.get("chain_ok"),
+            "first_bad": res.get("first_bad"),
+            "count": res.get("count"),
+            "rows": safe_rows,
+        }
+        resp = make_response(json.dumps(payload, indent=2))
+        resp.headers["Content-Type"] = "application/json; charset=utf-8"
+        resp.headers["Content-Disposition"] = (
+            "attachment; filename=threatguard_audit_ledger.json"
+        )
+        resp.headers["Cache-Control"] = "no-store"
+        return resp
 
     @app.get("/api/rules")
     def rules() -> Any:
@@ -310,11 +359,15 @@ def register(app: Flask, g: Dict[str, Any]) -> None:
         card: Dict[str, Any] = {}
         from backend.ml_engine.trainer import DEFAULT_DETECTOR_MODE, DEFAULT_MODEL_PATH
 
-        model_path = (
-            DEFAULT_MODEL_PATH
-            if os.path.exists(DEFAULT_MODEL_PATH)
-            else "models/baseline_v1.joblib"
-        )
+        env_model = os.getenv("THREATGUARD_MODEL_PATH")
+        if env_model and os.path.exists(env_model):
+            model_path = env_model
+        elif os.path.exists(DEFAULT_MODEL_PATH):
+            model_path = DEFAULT_MODEL_PATH
+        elif os.path.exists("models/runtime_v2.joblib"):
+            model_path = "models/runtime_v2.joblib"
+        else:
+            model_path = "models/baseline_v1.joblib"
         if os.path.exists(model_path):
             try:
                 m = joblib.load(model_path)

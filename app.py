@@ -73,6 +73,9 @@ from backend.security import (
     SESSION_COOKIE_NAME,
     emit_key_startup_notice,
     get_active_api_key,
+    get_request_session,
+    install_log_redaction_filter,
+    is_admin_authenticated,
     is_authenticated,
     is_csrf_valid,
     is_demo_mode,
@@ -81,10 +84,11 @@ from backend.security import (
     login_rate_limiter,
     redact_sensitive_data,
     require_auth,
-    install_log_redaction_filter,
+    run_with_heavy_op_limit,
     session_store,
     validate_telegram_callback_data,
     verify_operator_credential,
+    write_rate_limiter,
 )
 from backend.soc.api import register_soc_api
 from backend.soc.models import (
@@ -551,13 +555,9 @@ def tg_alert(k: str) -> None:
     Send an interactive Telegram inline-keyboard alert for Human-in-the-Loop approval.
 
     Why it is optional:
-    If TG_TOKEN or TG_CHAT_ID environment variables are not configured, it exits quietly
-    so offline and university demo environments work without external internet access.
-
-    Args:
-        k: Rule key ("s3", "ct", "sg", or "key") from registry R.
+    If TG_TOKEN/TG_CHAT_ID are unset or demo mode (CG_DEMO_MODE=1) is active, exits quietly.
     """
-    if not TG or not CHAT:
+    if is_demo_mode() or not TG or not CHAT:
         return
     kb = {
         "inline_keyboard": [
@@ -589,10 +589,13 @@ def tg_poll() -> None:
     Long-poll Telegram Bot updates to process authorized Approve/Reject callback clicks.
 
     Security controls enforced here:
+    - Disabled completely in demo mode (CG_DEMO_MODE=1).
     - Verifies sender ID against `is_telegram_user_authorized` before acting.
     - Validates callback payload format via `validate_telegram_callback_data`.
     - Logs rejected or malformed attempts to the hash-chained audit ledger.
     """
+    if is_demo_mode() or not TG:
+        return
     off = 0
     while True:
         try:
@@ -1027,20 +1030,55 @@ _CSP_POLICY = (
 
 
 @app.before_request
-def _enforce_json_content_type() -> Any:
-    """Require application/json when a mutating request supplies a non-empty body."""
-    if request.method in {"POST", "PUT", "PATCH"}:
-        raw_body = request.get_data(cache=True)
-        if raw_body and not request.is_json:
-            return (
-                jsonify(
-                    {
-                        "ok": False,
-                        "error": "Unsupported Media Type: Content-Type must be application/json.",
-                    }
-                ),
-                415,
-            )
+def _request_security_and_demo_guard() -> Any:
+    """Enforce JSON content-type, per-IP write limits, and lazy demo inactivity reset."""
+    if request.path == "/healthz":
+        return None
+
+    if request.method in {"POST", "PUT", "PATCH", "DELETE"}:
+        if request.path not in {"/api/auth/login", "/api/auth/logout"}:
+            client_ip = request.remote_addr or "unknown"
+            allowed, retry_after = write_rate_limiter.check_and_record(client_ip)
+            if not allowed:
+                resp = make_response(
+                    jsonify(
+                        {
+                            "ok": False,
+                            "error": "Too many write requests. Please slow down and try again.",
+                        }
+                    ),
+                    429,
+                )
+                resp.headers["Retry-After"] = str(retry_after)
+                return resp
+
+        if request.method in {"POST", "PUT", "PATCH"}:
+            raw_body = request.get_data(cache=True)
+            if raw_body and not request.is_json:
+                return (
+                    jsonify(
+                        {
+                            "ok": False,
+                            "error": "Unsupported Media Type: Content-Type must be application/json.",
+                        }
+                    ),
+                    415,
+                )
+
+    if is_demo_mode():
+        try:
+            idle_sec = float(os.getenv("CG_DEMO_IDLE_RESET_SECONDS", "1800"))
+        except ValueError:
+            idle_sec = 1800.0
+        if store.should_auto_reset_demo(idle_sec):
+            reset_num = store.reset_volatile_demo_state()
+            with scenario_session_manager._lock:
+                scenario_session_manager._runs.clear()
+                scenario_session_manager._graphs.clear()
+            audit(f"DEMO SANDBOX auto-reset #{reset_num} after {int(idle_sec)}s inactivity")
+        store.record_demo_activity(
+            is_mutation=(request.method in {"POST", "PUT", "PATCH", "DELETE"})
+        )
     return None
 
 
@@ -1055,7 +1093,7 @@ def _apply_security_headers(resp: Any) -> Any:
     if request.is_secure:
         resp.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
     if request.path.startswith("/api/auth/") or (
-        request.path.startswith("/api/") and is_authenticated(request)
+        request.path.startswith("/api/") and is_authenticated(request, allow_demo=True)
     ):
         resp.headers["Cache-Control"] = "no-store"
         resp.headers["Pragma"] = "no-cache"
@@ -1104,10 +1142,29 @@ def _handle_500(err: Any) -> Any:
     return jsonify({"ok": False, "error": "Internal server error."}), 500
 
 
+def _maybe_attach_demo_cookie(resp: Any, existing_sess: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """Provision an ephemeral demo visitor cookie session automatically in CG_DEMO_MODE=1."""
+    if not is_demo_mode() or existing_sess is not None or is_admin_authenticated(request):
+        return existing_sess
+    sid, csrf_tok = session_store.create_session(role="demo")
+    resp.set_cookie(
+        SESSION_COOKIE_NAME,
+        sid,
+        httponly=True,
+        samesite="Lax",
+        secure=request.is_secure or is_secure_cookies_enabled(),
+        path="/",
+        max_age=3600,
+    )
+    return {"session_id": sid, "role": "demo", "csrf_token": csrf_tok}
+
+
 @app.get("/")
 def home() -> Any:
-    """Serve single-page application dashboard without dispensing sensitive credentials."""
-    return make_response(send_from_directory("static", "index.html"))
+    """Serve single-page application dashboard; auto-provision demo visitor session in demo mode."""
+    resp = make_response(send_from_directory("static", "index.html"))
+    _maybe_attach_demo_cookie(resp, get_request_session(request))
+    return resp
 
 
 @app.get("/favicon.ico")
@@ -1124,24 +1181,57 @@ def healthz() -> Any:
 
 @app.get("/api/auth/session")
 def auth_session() -> Any:
-    """Check active session status and provide CSRF token if authenticated as operator.
+    """Check active session status, provisioning a demo visitor cookie in demo mode.
 
     Never exposes master API keys or internal secrets in response.
     """
-    cookie_token = request.cookies.get(SESSION_COOKIE_NAME)
-    sess = session_store.get_session(cookie_token) if cookie_token else None
-    is_auth = is_authenticated(request)
-    role = sess["role"] if sess else ("operator" if is_auth else "viewer")
-    csrf_token = sess["csrf_token"] if sess else None
-
-    return jsonify(
-        {
-            "ok": True,
-            "authenticated": is_auth,
-            "role": role,
-            "csrf_token": csrf_token,
+    sess = get_request_session(request)
+    created_demo: Optional[Tuple[str, str]] = None
+    if is_demo_mode() and sess is None and not is_admin_authenticated(request):
+        created_demo = session_store.create_session(role="demo")
+        sess = {
+            "session_id": created_demo[0],
+            "role": "demo",
+            "csrf_token": created_demo[1],
         }
-    )
+
+    is_admin = is_admin_authenticated(request)
+    if sess is not None:
+        role = str(sess.get("role", "operator"))
+        is_auth = True
+        csrf_token = sess.get("csrf_token")
+    elif is_admin:
+        role = "operator"
+        is_auth = True
+        csrf_token = None
+    else:
+        role = "viewer"
+        is_auth = False
+        csrf_token = None
+
+    payload: Dict[str, Any] = {
+        "ok": True,
+        "authenticated": is_auth,
+        "role": role,
+        "demo_mode": is_demo_mode(),
+        "operator_login_enabled": bool(get_active_api_key()),
+        "csrf_token": csrf_token,
+    }
+    if is_demo_mode():
+        payload.update(store.get_demo_reset_status())
+
+    resp = make_response(jsonify(payload))
+    if created_demo is not None:
+        resp.set_cookie(
+            SESSION_COOKIE_NAME,
+            created_demo[0],
+            httponly=True,
+            samesite="Lax",
+            secure=request.is_secure or is_secure_cookies_enabled(),
+            path="/",
+            max_age=3600,
+        )
+    return resp
 
 
 @app.post("/api/auth/login")
@@ -1286,6 +1376,8 @@ def state() -> Any:
         audit=store.get_recent_memory_audit(),
         score=compute_posture_score(R, store, soc_store),
         mode=MODE,
+        demo_mode=is_demo_mode(),
+        **(store.get_demo_reset_status() if is_demo_mode() else {}),
         account=resolve_account_id(sts),
         region="us-east-1",
         polls=polls_data["n"],
@@ -1297,7 +1389,7 @@ def state() -> Any:
 
 
 @app.post("/api/attack/<k>")
-@require_auth
+@require_auth(allow_demo=True)
 def attack(k: str) -> Any:
     """Trigger a simulated security misconfiguration."""
     if k not in R:
@@ -1326,15 +1418,18 @@ def attack(k: str) -> Any:
             message=f"Dry-run: attack '{k}' simulated without modifying cloud state.",
         )
 
-    store.record_attack_start(k)
-    audit(f"SIMULATED ATTACK {k}")
-    R[k]["attack"]()
-    raise_finding(k)
-    return jsonify(ok=True)
+    def _run_attack() -> Any:
+        store.record_attack_start(k)
+        audit(f"SIMULATED ATTACK {k}")
+        R[k]["attack"]()
+        raise_finding(k)
+        return jsonify(ok=True)
+
+    return run_with_heavy_op_limit(_run_attack)
 
 
 @app.post("/api/decide/<k>/<d>")
-@require_auth
+@require_auth(allow_demo=True)
 def dec(k: str, d: str) -> Any:
     """Submit human approval or rejection decision for a pending finding."""
     if k not in R:
@@ -1439,9 +1534,9 @@ def run_server() -> None:
         else:
             logger.warning("Setup guard: %s", msg)
 
-    # Start background CIS drift scanner and optional Telegram bot listener as daemon threads.
+    # Start background CIS drift scanner and optional Telegram bot listener (never in demo mode).
     threading.Thread(target=scan, daemon=True).start()
-    if TG:
+    if TG and not is_demo_mode():
         threading.Thread(target=tg_poll, daemon=True).start()
 
     emit_key_startup_notice()

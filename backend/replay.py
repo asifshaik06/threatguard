@@ -27,14 +27,20 @@ import glob
 import logging
 import os
 from typing import Any, Dict, List, Optional
+import uuid
 
 # Third-party Flask import for HTTP endpoint registration and JSON serialization.
-from flask import Flask, jsonify
+from flask import Flask, jsonify, request
 
 # Internal ThreatGuard modules: ingestion pipeline, CloudTrail file parser, auth guard, and StateStore.
 from backend.ingestion.stream import EventStreamPipeline
 from backend.ml_engine.pipeline import read_records
-from backend.security import require_auth
+from backend.security import (
+    is_admin_authenticated,
+    is_demo_mode,
+    require_auth,
+    run_with_heavy_op_limit,
+)
 from backend.state import StateStore
 
 logger = logging.getLogger("threatguard.replay")
@@ -127,6 +133,7 @@ def replay_file(
 
     replayed = 0
     anomalies = 0
+    batch_id = uuid.uuid4().hex[:8]
 
     for idx, r in enumerate(records):
         if not isinstance(r, dict):
@@ -163,7 +170,7 @@ def replay_file(
             source_ip=ip,
             error_code=err,
             event_time=ev_time,
-            event_id=f"replay-{idx}-{ev_name}",
+            event_id=f"replay-{batch_id}-{idx}-{ev_name}",
         )
 
         if ev is not None:
@@ -215,7 +222,7 @@ def register_replay_api(app: Flask, pipeline: EventStreamPipeline) -> None:
         return jsonify(out)
 
     @app.post("/api/replay/<dataset_id>")
-    @require_auth
+    @require_auth(allow_demo=True)
     def run_replay(dataset_id: str) -> Any:
         """Replay up to 200 records from the selected dataset into the live ML detection pipeline."""
         if dataset_id not in AVAILABLE_DATASETS:
@@ -231,5 +238,17 @@ def register_replay_api(app: Flask, pipeline: EventStreamPipeline) -> None:
             )
 
         info = AVAILABLE_DATASETS[dataset_id]
-        res = replay_file(resolve_dataset_path(info), pipeline, limit=200)
-        return jsonify(res)
+        resolved_path = resolve_dataset_path(info).replace("\\", "/")
+        if is_demo_mode() and not is_admin_authenticated(request):
+            if not resolved_path.startswith("data/fixtures/"):
+                return (
+                    jsonify(
+                        ok=False,
+                        error="Forbidden: Demo visitors may only replay shipped fixtures.",
+                    ),
+                    403,
+                )
+
+        return run_with_heavy_op_limit(
+            lambda: jsonify(replay_file(resolved_path, pipeline, limit=200))
+        )

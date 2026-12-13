@@ -423,6 +423,79 @@ class LoginRateLimiter:
 login_rate_limiter = LoginRateLimiter(max_attempts=5, window_seconds=60.0, lockout_seconds=300.0)
 
 
+class WriteRateLimiter:
+    """Thread-safe sliding-window per-IP rate limiter for write/mutation endpoints."""
+
+    def __init__(self, max_requests: int = 30, window_seconds: float = 60.0) -> None:
+        self._lock = threading.Lock()
+        self._max_requests = max_requests
+        self._window = window_seconds
+        self._requests: Dict[str, Deque[float]] = {}
+
+    def check_and_record(self, client_ip: str) -> Tuple[bool, int]:
+        """Record a write attempt for client_ip; return (allowed, retry_after_seconds)."""
+        now = time.monotonic()
+        cutoff = now - self._window
+        key = (client_ip or "unknown").strip() or "unknown"
+        with self._lock:
+            q = self._requests.setdefault(key, deque())
+            while q and q[0] <= cutoff:
+                q.popleft()
+            if len(q) >= self._max_requests:
+                retry_after = max(1, int(self._window - (now - q[0])) + 1)
+                return False, retry_after
+            q.append(now)
+            return True, 0
+
+    def clear(self) -> None:
+        """Reset tracked write counters (primarily for test isolation)."""
+        with self._lock:
+            self._requests.clear()
+
+
+write_rate_limiter = WriteRateLimiter(max_requests=30, window_seconds=60.0)
+
+
+class HeavyOpConcurrencyGuard:
+    """Global non-blocking semaphore capping concurrent heavy simulation/ML operations."""
+
+    def __init__(self, max_concurrent: int = 2) -> None:
+        self._max = max(1, max_concurrent)
+        self._sem = threading.BoundedSemaphore(self._max)
+
+    def acquire(self) -> bool:
+        """Attempt non-blocking slot acquisition; returns False when saturated."""
+        return self._sem.acquire(blocking=False)
+
+    def release(self) -> None:
+        """Release an acquired heavy-operation slot."""
+        try:
+            self._sem.release()
+        except ValueError:
+            pass
+
+
+heavy_op_guard = HeavyOpConcurrencyGuard(max_concurrent=2)
+
+
+def run_with_heavy_op_limit(fn: Callable[[], Any]) -> Any:
+    """Execute callable inside heavy_op_guard, returning HTTP 429 JSON if saturated."""
+    if not heavy_op_guard.acquire():
+        resp = jsonify(
+            {
+                "ok": False,
+                "error": "Server busy: too many concurrent heavy operations. Please retry shortly.",
+            }
+        )
+        resp.status_code = 429
+        resp.headers["Retry-After"] = "2"
+        return resp
+    try:
+        return fn()
+    finally:
+        heavy_op_guard.release()
+
+
 def _matches_active_key(token: Optional[str]) -> bool:
     """Return True if active API key is configured and token matches in constant time."""
     if not _ACTIVE_API_KEY or not token or not isinstance(token, str):
@@ -498,39 +571,55 @@ def extract_token_from_request(req: Request) -> Optional[str]:
     return None
 
 
-def is_authenticated(req: Request) -> bool:
-    """
-    Verify whether an incoming HTTP request carries valid operator credentials or session.
+def get_request_session(req: Request) -> Optional[Dict[str, Any]]:
+    """Return active SessionStore record for incoming cookie, or None."""
+    cookie_token = req.cookies.get(SESSION_COOKIE_NAME)
+    if not cookie_token:
+        return None
+    c_val = cookie_token.strip()
+    if not c_val:
+        return None
+    return session_store.get_session(c_val)
 
-    Args:
-        req: Incoming Flask `Request` object.
 
-    Returns:
-        True if authenticated via X-API-Key, Bearer token, or valid session cookie.
-    """
-    # 1. Direct X-API-Key header check (constant-time).
+def get_request_session_id(req: Request) -> Optional[str]:
+    """Return active session_id for the incoming request cookie, or None."""
+    sess = get_request_session(req)
+    return sess.get("session_id") if sess else None
+
+
+def get_request_role(req: Request) -> str:
+    """Resolve effective role ('operator', 'demo', or 'viewer') for incoming request."""
     if _matches_active_key(req.headers.get(AUTH_HEADER)):
-        return True
-
-    # 2. Bearer Authorization header check (constant-time).
+        return "operator"
     auth_header = req.headers.get("Authorization")
     if auth_header and auth_header.startswith(BEARER_PREFIX):
-        token = auth_header[len(BEARER_PREFIX):]
-        if _matches_active_key(token):
-            return True
-
-    # 3. Session cookie check against server-managed SessionStore.
+        if _matches_active_key(auth_header[len(BEARER_PREFIX):]):
+            return "operator"
     cookie_token = req.cookies.get(SESSION_COOKIE_NAME)
     if cookie_token:
         c_val = cookie_token.strip()
         if c_val:
             sess = session_store.get_session(c_val)
             if sess is not None:
-                return True
-            # Backwards-compatible check for automated test harnesses passing key in cookie.
+                return str(sess.get("role", "operator"))
             if _matches_active_key(c_val):
-                return True
+                return "operator"
+    return "viewer"
 
+
+def is_admin_authenticated(req: Request) -> bool:
+    """Return True if caller holds admin/operator credentials or an operator session."""
+    return get_request_role(req) == "operator"
+
+
+def is_authenticated(req: Request, allow_demo: bool = False) -> bool:
+    """Verify whether incoming HTTP request carries valid credentials or permitted session."""
+    role = get_request_role(req)
+    if role == "operator":
+        return True
+    if allow_demo and is_demo_mode() and role == "demo":
+        return True
     return False
 
 
@@ -582,52 +671,72 @@ def is_csrf_valid(req: Request) -> bool:
     return False
 
 
-def require_auth(f: Callable[..., Any]) -> Callable[..., Any]:
+def require_auth(
+    _func: Optional[Callable[..., Any]] = None,
+    *,
+    allow_demo: bool = False,
+) -> Callable[..., Any]:
     """
-    Flask route decorator enforcing operator authentication and CSRF validation.
+    Flask route decorator enforcing authentication, role policy, and CSRF validation.
 
-    Returns HTTP 401 when unauthenticated and HTTP 403 when CSRF validation fails
-    on state-modifying HTTP methods (POST, PUT, DELETE, PATCH).
-
-    Args:
-        f: Flask view function to protect.
-
-    Returns:
-        Wrapped view function enforcing authentication and CSRF checks.
+    - `allow_demo=False` (default): Admin/operator authentication required (`403` for demo role, `401` if unauthenticated).
+    - `allow_demo=True`: Permits `demo` visitor sessions when `CG_DEMO_MODE=1` (as well as `operator` admins), still requiring `X-CSRF-Token`.
     """
 
-    @wraps(f)
-    def decorated_function(*args: Any, **kwargs: Any) -> Any:
-        if not is_authenticated(request):
-            return (
-                jsonify(
-                    {
-                        "ok": False,
-                        "error": "Unauthorized: Operator authentication required.",
-                        "hint": f"Provide '{AUTH_HEADER}' header or sign in as an operator.",
-                    }
-                ),
-                401,
-            )
+    def decorator(f: Callable[..., Any]) -> Callable[..., Any]:
+        @wraps(f)
+        def decorated_function(*args: Any, **kwargs: Any) -> Any:
+            role = get_request_role(request)
+            if role == "viewer":
+                return (
+                    jsonify(
+                        {
+                            "ok": False,
+                            "error": "Unauthorized: Operator authentication required.",
+                            "hint": f"Provide '{AUTH_HEADER}' header or sign in as an operator.",
+                        }
+                    ),
+                    401,
+                )
 
-        # Enforce CSRF protection on state-modifying HTTP methods.
-        if request.method in ("POST", "PUT", "DELETE", "PATCH") and not is_csrf_valid(
-            request
-        ):
-            return (
-                jsonify(
-                    {
-                        "ok": False,
-                        "error": "Forbidden: CSRF validation failed. Missing or invalid X-CSRF-Token header.",
-                        "hint": "Include 'X-CSRF-Token' header matching active operator session.",
-                    }
-                ),
-                403,
-            )
+            if role == "demo" and (not is_demo_mode() or not allow_demo):
+                return (
+                    jsonify(
+                        {
+                            "ok": False,
+                            "error": "Forbidden: Admin operator privileges required for this action.",
+                        }
+                    ),
+                    403,
+                )
 
-        return f(*args, **kwargs)
+            # Enforce CSRF protection on state-modifying HTTP methods.
+            if request.method in ("POST", "PUT", "DELETE", "PATCH") and not is_csrf_valid(
+                request
+            ):
+                return (
+                    jsonify(
+                        {
+                            "ok": False,
+                            "error": "Forbidden: CSRF validation failed. Missing or invalid X-CSRF-Token header.",
+                            "hint": "Include 'X-CSRF-Token' header matching active session.",
+                        }
+                    ),
+                    403,
+                )
 
-    return decorated_function
+            return f(*args, **kwargs)
+
+        setattr(
+            decorated_function,
+            "__cg_auth_policy__",
+            "demo-allowed" if allow_demo else "admin-only",
+        )
+        return decorated_function
+
+    if _func is not None:
+        return decorator(_func)
+    return decorator
 
 
 # ---- Telegram Authorization & Validation ----
