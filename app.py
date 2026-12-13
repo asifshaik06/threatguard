@@ -41,6 +41,7 @@ import boto3
 from botocore.exceptions import ClientError
 from dotenv import load_dotenv
 from flask import Flask, jsonify, make_response, request, send_from_directory
+from werkzeug.middleware.proxy_fix import ProxyFix
 import numpy as np
 import requests
 from sklearn.ensemble import IsolationForest
@@ -56,6 +57,7 @@ from backend.aws_guard import (
     is_simulator_available,
     resolve_account_id,
     safe_setup,
+    validate_demo_mode_invariants,
 )
 from backend.graph import IAMCapabilityGraph, register_graph_api
 from backend.ingestion.stream import EventStreamPipeline
@@ -79,6 +81,7 @@ from backend.security import (
     login_rate_limiter,
     redact_sensitive_data,
     require_auth,
+    install_log_redaction_filter,
     session_store,
     validate_telegram_callback_data,
     verify_operator_credential,
@@ -96,7 +99,9 @@ logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
 )
+install_log_redaction_filter()
 logger = logging.getLogger("threatguard.app")
+validate_demo_mode_invariants()
 
 # Core operational modes: ThreatGuard defaults to offline Moto simulation unless CG_LIVE_AWS=1.
 LIVE: bool = is_live_aws()
@@ -1001,6 +1006,102 @@ def evidence() -> Dict[str, Any]:
 # ---- Flask Web Application ----
 # Create the Flask web server serving static frontend files and JSON REST APIs.
 app = Flask(__name__, static_folder="static")
+app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1, x_port=0, x_prefix=0)  # type: ignore[method-assign]
+app.config["MAX_CONTENT_LENGTH"] = 1 * 1024 * 1024  # 1 MiB request body cap
+app.config["PROPAGATE_EXCEPTIONS"] = False
+app.config["SESSION_COOKIE_HTTPONLY"] = True
+app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
+
+_CSP_POLICY = (
+    "default-src 'self'; "
+    "script-src 'self'; "
+    "style-src 'self' 'unsafe-inline'; "
+    "img-src 'self' data:; "
+    "font-src 'self' data:; "
+    "connect-src 'self'; "
+    "frame-ancestors 'none'; "
+    "base-uri 'self'; "
+    "form-action 'self'; "
+    "object-src 'none'"
+)
+
+
+@app.before_request
+def _enforce_json_content_type() -> Any:
+    """Require application/json when a mutating request supplies a non-empty body."""
+    if request.method in {"POST", "PUT", "PATCH"}:
+        raw_body = request.get_data(cache=True)
+        if raw_body and not request.is_json:
+            return (
+                jsonify(
+                    {
+                        "ok": False,
+                        "error": "Unsupported Media Type: Content-Type must be application/json.",
+                    }
+                ),
+                415,
+            )
+    return None
+
+
+@app.after_request
+def _apply_security_headers(resp: Any) -> Any:
+    """Attach hardened HTTP security headers and strip Server version banners."""
+    resp.headers["Content-Security-Policy"] = _CSP_POLICY
+    resp.headers["X-Content-Type-Options"] = "nosniff"
+    resp.headers["X-Frame-Options"] = "DENY"
+    resp.headers["Referrer-Policy"] = "no-referrer"
+    resp.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
+    if request.is_secure:
+        resp.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
+    if request.path.startswith("/api/auth/") or (
+        request.path.startswith("/api/") and is_authenticated(request)
+    ):
+        resp.headers["Cache-Control"] = "no-store"
+        resp.headers["Pragma"] = "no-cache"
+    resp.headers.pop("Server", None)
+    return resp
+
+
+@app.errorhandler(400)
+def _handle_400(_err: Any) -> Any:
+    return jsonify({"ok": False, "error": "Bad request."}), 400
+
+
+@app.errorhandler(401)
+def _handle_401(_err: Any) -> Any:
+    return jsonify({"ok": False, "error": "Unauthorized."}), 401
+
+
+@app.errorhandler(403)
+def _handle_403(_err: Any) -> Any:
+    return jsonify({"ok": False, "error": "Forbidden."}), 403
+
+
+@app.errorhandler(404)
+def _handle_404(_err: Any) -> Any:
+    return jsonify({"ok": False, "error": "Resource not found."}), 404
+
+
+@app.errorhandler(413)
+def _handle_413(_err: Any) -> Any:
+    return jsonify({"ok": False, "error": "Request payload too large."}), 413
+
+
+@app.errorhandler(415)
+def _handle_415(_err: Any) -> Any:
+    return jsonify({"ok": False, "error": "Unsupported Media Type."}), 415
+
+
+@app.errorhandler(429)
+def _handle_429(_err: Any) -> Any:
+    return jsonify({"ok": False, "error": "Too many requests."}), 429
+
+
+@app.errorhandler(500)
+def _handle_500(err: Any) -> Any:
+    logger.error("Unhandled internal server error: %s", type(err).__name__)
+    return jsonify({"ok": False, "error": "Internal server error."}), 500
 
 
 @app.get("/")
@@ -1046,7 +1147,7 @@ def auth_session() -> Any:
 @app.post("/api/auth/login")
 def auth_login() -> Any:
     """Authenticate operator and establish a secure, server-managed session with CSRF protection."""
-    client_ip = (request.access_route[0] if request.access_route else request.remote_addr) or "unknown"
+    client_ip = request.remote_addr or "unknown"
     allowed, retry_after = login_rate_limiter.check_and_record(client_ip)
     if not allowed:
         resp = make_response(
@@ -1073,19 +1174,29 @@ def auth_login() -> Any:
         )
 
     payload = request.get_json(silent=True) or {}
+    if not isinstance(payload, dict):
+        login_rate_limiter.record_failure(client_ip)
+        return jsonify({"ok": False, "error": "Invalid operator credentials."}), 401
+
     candidate = (
         payload.get("key") or payload.get("token") or payload.get("password") or ""
     )
-    if not verify_operator_credential(candidate):
+    if not isinstance(candidate, str) or len(candidate) > 256 or not verify_operator_credential(candidate):
+        login_rate_limiter.record_failure(client_ip)
         return (
             jsonify(
                 {
                     "ok": False,
-                    "error": "Invalid operator key or credentials.",
+                    "error": "Invalid operator credentials.",
                 }
             ),
             401,
         )
+
+    login_rate_limiter.record_success(client_ip)
+    old_cookie = request.cookies.get(SESSION_COOKIE_NAME)
+    if old_cookie:
+        session_store.invalidate_session(old_cookie)
 
     session_id, csrf_token = session_store.create_session(role="operator")
     audit("OPERATOR session authenticated via dashboard login")
@@ -1107,7 +1218,7 @@ def auth_login() -> Any:
         samesite="Lax",
         secure=request.is_secure or is_secure_cookies_enabled(),
         path="/",
-        max_age=28800,
+        max_age=3600,
     )
     return resp
 
@@ -1296,6 +1407,11 @@ register_cost_api(app, context)
 
 def run_server() -> None:
     """Boot application with safe setup guards and background workers."""
+    from werkzeug.serving import WSGIRequestHandler
+
+    WSGIRequestHandler.server_version = ""
+    WSGIRequestHandler.sys_version = ""
+    validate_demo_mode_invariants()
     if DRY_RUN:
         logger.info(
             "[DRY-RUN] Startup: Real and simulated infrastructure mutations are disabled."

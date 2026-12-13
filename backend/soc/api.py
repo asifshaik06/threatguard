@@ -96,9 +96,11 @@ def register_soc_api(
     def update_alert_action(alert_id: str) -> Any:
         """Update alert lifecycle status (Acknowledge, Investigate, Resolve, Suppress)."""
         payload = request.get_json(silent=True) or {}
-        action = payload.get("action", "").lower()
-        notes = payload.get("notes", "")
-        user = payload.get("user", "Security Analyst")
+        if not isinstance(payload, dict):
+            return jsonify({"error": "Invalid JSON payload."}), 400
+        action = str(payload.get("action", "")).strip().lower()
+        notes = str(payload.get("notes", ""))[:2000]
+        user = str(payload.get("user", "Security Analyst"))[:128]
 
         status_map = {
             "acknowledge": AlertStatus.ACKNOWLEDGED,
@@ -317,21 +319,23 @@ def register_soc_api(
     def create_incident_endpoint() -> Any:
         """Create a new security incident."""
         payload = request.get_json(silent=True) or {}
-        title = payload.get("title")
-        if not title:
-            return jsonify({"error": "Field 'title' is required."}), 400
+        if not isinstance(payload, dict):
+            return jsonify({"error": "Invalid JSON payload."}), 400
+        title = str(payload.get("title") or "").strip()
+        if not title or len(title) > 256:
+            return jsonify({"error": "Field 'title' is required and must be <= 256 characters."}), 400
 
-        sev_str = payload.get("severity", "High").capitalize()
+        sev_str = str(payload.get("severity", "High")).strip().capitalize()
         sev = IncidentSeverity(sev_str) if sev_str in [s.value for s in IncidentSeverity] else IncidentSeverity.HIGH
 
         incident = s_store.create_incident(
             title=title,
             severity=sev,
-            summary=payload.get("summary", ""),
-            affected_assets=payload.get("affected_assets", []),
-            linked_alert_ids=payload.get("linked_alert_ids", []),
-            linked_finding_ids=payload.get("linked_finding_ids", []),
-            lead_responder=payload.get("lead_responder", "SOC Lead Responder"),
+            summary=str(payload.get("summary", ""))[:4000],
+            affected_assets=payload.get("affected_assets", [])[:100] if isinstance(payload.get("affected_assets"), list) else [],
+            linked_alert_ids=payload.get("linked_alert_ids", [])[:100] if isinstance(payload.get("linked_alert_ids"), list) else [],
+            linked_finding_ids=payload.get("linked_finding_ids", [])[:100] if isinstance(payload.get("linked_finding_ids"), list) else [],
+            lead_responder=str(payload.get("lead_responder", "SOC Lead Responder"))[:128],
         )
         return jsonify(incident.model_dump()), 201
 
@@ -449,7 +453,7 @@ def register_soc_api(
                         })
             except Exception as exc:
                 logger.error("Error applying scenario remediation on %s: %s", rem_id, exc)
-                return jsonify({"error": f"Failed applying scenario remediation: {exc}"}), 500
+                return jsonify({"error": "Failed applying scenario remediation."}), 500
 
         # Determine executor and verifier from correlated resource
         fid = task.related_finding_id

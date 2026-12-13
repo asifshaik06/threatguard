@@ -24,6 +24,7 @@ Interactions with other modules:
 # secrets provides cryptographic random tokens and constant-time comparison (compare_digest).
 from collections import deque
 from functools import wraps
+import logging
 import os
 import re
 import secrets
@@ -267,12 +268,12 @@ class SessionStore:
     key is never stored in browser JavaScript or cookies.
     """
 
-    def __init__(self, session_ttl_seconds: int = 28800) -> None:
+    def __init__(self, session_ttl_seconds: int = 3600) -> None:
         """
-        Initialize the session registry with an 8-hour default session lifetime.
+        Initialize the session registry with a 1-hour default session lifetime.
 
         Args:
-            session_ttl_seconds: Session expiration duration in seconds (default 28800 = 8h).
+            session_ttl_seconds: Session expiration duration in seconds (default 3600 = 1h).
         """
         self._lock = threading.Lock()
         self._sessions: Dict[str, Dict[str, Any]] = {}
@@ -356,13 +357,21 @@ session_store = SessionStore()
 
 
 class LoginRateLimiter:
-    """Thread-safe sliding-window rate limiter for operator login requests."""
+    """Thread-safe sliding-window rate limiter and temporary lockout for operator logins."""
 
-    def __init__(self, max_attempts: int = 5, window_seconds: float = 60.0) -> None:
+    def __init__(
+        self,
+        max_attempts: int = 5,
+        window_seconds: float = 60.0,
+        lockout_seconds: float = 300.0,
+    ) -> None:
         self._lock = threading.Lock()
         self._max_attempts = max_attempts
         self._window = window_seconds
+        self._lockout_seconds = lockout_seconds
         self._attempts: Dict[str, Deque[float]] = {}
+        self._failures: Dict[str, Deque[float]] = {}
+        self._locked_until: Dict[str, float] = {}
 
     def check_and_record(self, client_ip: str) -> Tuple[bool, int]:
         """Record an attempt for client_ip and return (allowed, retry_after_seconds)."""
@@ -370,6 +379,9 @@ class LoginRateLimiter:
         cutoff = now - self._window
         key = (client_ip or "unknown").strip() or "unknown"
         with self._lock:
+            lock_exp = self._locked_until.get(key, 0.0)
+            if lock_exp > now:
+                return False, max(1, int(lock_exp - now) + 1)
             q = self._attempts.setdefault(key, deque())
             while q and q[0] <= cutoff:
                 q.popleft()
@@ -379,14 +391,36 @@ class LoginRateLimiter:
             q.append(now)
             return True, 0
 
+    def record_failure(self, client_ip: str) -> None:
+        """Record a failed login attempt and apply temporary lockout after repeated failures."""
+        now = time.monotonic()
+        cutoff = now - self._window
+        key = (client_ip or "unknown").strip() or "unknown"
+        with self._lock:
+            fq = self._failures.setdefault(key, deque())
+            while fq and fq[0] <= cutoff:
+                fq.popleft()
+            fq.append(now)
+            if len(fq) >= self._max_attempts:
+                self._locked_until[key] = now + self._lockout_seconds
+
+    def record_success(self, client_ip: str) -> None:
+        """Clear failure counter and lockout upon successful authentication."""
+        key = (client_ip or "unknown").strip() or "unknown"
+        with self._lock:
+            self._failures.pop(key, None)
+            self._locked_until.pop(key, None)
+
     def clear(self) -> None:
-        """Clear tracked login attempts (intended for test isolation)."""
+        """Clear tracked login attempts and lockouts (intended for test isolation)."""
         with self._lock:
             self._attempts.clear()
+            self._failures.clear()
+            self._locked_until.clear()
 
 
-# Global login rate limiter enforcing 5 attempts per minute per IP.
-login_rate_limiter = LoginRateLimiter(max_attempts=5, window_seconds=60.0)
+# Global login rate limiter enforcing 5 attempts/minute per IP with 5-minute failure lockout.
+login_rate_limiter = LoginRateLimiter(max_attempts=5, window_seconds=60.0, lockout_seconds=300.0)
 
 
 def _matches_active_key(token: Optional[str]) -> bool:
@@ -421,6 +455,8 @@ RE_ACCOUNT_ID = re.compile(r"\b\d{12}\b")
 RE_ACCESS_KEY = re.compile(r"\b(AKIA|ASIA)[A-Z0-9]{16}\b")
 RE_SECRET_KEY = re.compile(r"\b[A-Za-z0-9/+=]{40}\b")
 RE_TELEGRAM_TOKEN = re.compile(r"\b\d{6,10}:[A-Za-z0-9_-]{30,}\b")
+RE_SESSION_COOKIE = re.compile(r"(cg_session=)[^;\s]+")
+RE_CSRF_HEADER = re.compile(r"(?i)(X-CSRF-Token\s*[:=]\s*)[^\s,;]+")
 
 
 def get_active_api_key() -> str:
@@ -685,7 +721,45 @@ def redact_sensitive_data(text: str, mask_enabled: bool = True) -> str:
     text = RE_ACCESS_KEY.sub("AKIA****************", text)
     # Redact Telegram bot tokens.
     text = RE_TELEGRAM_TOKEN.sub("<telegram-token>", text)
+    # Redact session cookie and CSRF header tokens.
+    text = RE_SESSION_COOKIE.sub(r"\1<redacted-session>", text)
+    text = RE_CSRF_HEADER.sub(r"\1<redacted-csrf>", text)
+    # Redact active session IDs/CSRF tokens currently held in SessionStore.
+    with session_store._lock:
+        for sid, sdata in session_store._sessions.items():
+            if sid and sid in text:
+                text = text.replace(sid, "<redacted-session>")
+            csrf_tok = sdata.get("csrf_token", "")
+            if csrf_tok and csrf_tok in text:
+                text = text.replace(csrf_tok, "<redacted-csrf>")
     # Redact active operator API key if present
     if _ACTIVE_API_KEY and _ACTIVE_API_KEY in text:
         text = text.replace(_ACTIVE_API_KEY, "<redacted-api-key>")
     return text
+
+
+class SensitiveDataLogFilter(logging.Filter):
+    """Logging filter that scrubs secrets, keys, and session tokens from all log records."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        try:
+            rendered = record.getMessage()
+            redacted = redact_sensitive_data(rendered, mask_enabled=True)
+            if redacted != rendered:
+                record.msg = redacted
+                record.args = ()
+        except Exception:
+            pass
+        return True
+
+
+def install_log_redaction_filter() -> SensitiveDataLogFilter:
+    """Attach SensitiveDataLogFilter to root logger and all registered root handlers."""
+    flt = SensitiveDataLogFilter()
+    root_logger = logging.getLogger()
+    if not any(isinstance(f, SensitiveDataLogFilter) for f in root_logger.filters):
+        root_logger.addFilter(flt)
+    for handler in root_logger.handlers:
+        if not any(isinstance(f, SensitiveDataLogFilter) for f in handler.filters):
+            handler.addFilter(flt)
+    return flt

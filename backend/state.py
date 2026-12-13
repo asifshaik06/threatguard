@@ -29,6 +29,7 @@ from collections import deque
 import copy
 import hashlib
 import json
+import os
 import sqlite3
 import threading
 import time
@@ -47,19 +48,19 @@ class StateStore:
 
     def __init__(
         self,
-        db_path: str = "cg_audit.db",
+        db_path: Optional[str] = None,
         check_same_thread: bool = False,
     ) -> None:
         """
         Initialize in-memory telemetry buffers and SQLite audit/report tables.
 
         Args:
-            db_path: Path to the SQLite database file (default: "cg_audit.db").
+            db_path: Path to the SQLite database file (default: CG_AUDIT_DB_PATH or "cg_audit.db").
             check_same_thread: SQLite thread-affinity flag (False allows safe use with `_db_lock`).
         """
         self._lock = threading.RLock()
         self._db_lock = threading.Lock()
-        self._db_path = db_path
+        self._db_path = db_path or os.getenv("CG_AUDIT_DB_PATH", "cg_audit.db")
 
         # Bounded in-memory telemetry buffers (deques automatically drop oldest items).
         self._findings: Dict[str, Dict[str, Any]] = {}

@@ -310,7 +310,7 @@ def register_cost_api(app: Flask, context: Dict[str, Any]) -> None:
             return jsonify({"ok": False, "error": str(exc)}), 503
         except Exception as exc:
             logger.error("Failed loading FinOps demo scenario: %s", exc)
-            return jsonify({"ok": False, "error": str(exc)}), 500
+            return jsonify({"ok": False, "error": "Failed loading FinOps demo scenario."}), 500
 
     @app.post("/api/cost/demo-scenario/reset")
     @require_auth
@@ -330,4 +330,4 @@ def register_cost_api(app: Flask, context: Dict[str, Any]) -> None:
             return jsonify({"ok": False, "error": str(exc)}), 503
         except Exception as exc:
             logger.error("Failed resetting FinOps demo scenario: %s", exc)
-            return jsonify({"ok": False, "error": str(exc)}), 500
+            return jsonify({"ok": False, "error": "Failed resetting FinOps demo scenario."}), 500

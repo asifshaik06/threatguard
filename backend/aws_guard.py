@@ -145,6 +145,37 @@ def is_live_setup_allowed() -> bool:
     return os.getenv("CG_ALLOW_LIVE_SETUP") == "1"
 
 
+def validate_demo_mode_invariants() -> None:
+    """Enforce fail-closed safety invariants when hosted demo mode (CG_DEMO_MODE=1) is active.
+
+    Refuses to start if:
+    - Real AWS credentials exist in environment variables,
+    - AWS_ENDPOINT_URL points to a non-loopback / non-emulator host, or
+    - CG_ALLOW_LIVE_SETUP=1 or CG_LIVE_AWS=1 is set alongside CG_DEMO_MODE=1.
+    """
+    if not is_demo_mode():
+        return
+
+    if os.getenv("CG_ALLOW_LIVE_SETUP") == "1":
+        raise RuntimeError(
+            "[SECURITY GUARD] Refusing demo startup: CG_ALLOW_LIVE_SETUP=1 is prohibited in demo mode."
+        )
+    if os.getenv("CG_LIVE_AWS") == "1":
+        raise RuntimeError(
+            "[SECURITY GUARD] Refusing demo startup: CG_LIVE_AWS=1 is prohibited in demo mode."
+        )
+
+    for cred_var in ("AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN"):
+        val = (os.getenv(cred_var) or "").strip()
+        if val and val != "test":
+            raise RuntimeError(
+                f"[SECURITY GUARD] Refusing demo startup: real AWS credential env var '{cred_var}' is set."
+            )
+
+    raw_endpoint = os.getenv("AWS_ENDPOINT_URL", "http://127.0.0.1:5000")
+    validate_endpoint_url(raw_endpoint)
+
+
 def get_aws_client(service_name: str, region_name: str = "us-east-1") -> Any:
     """
     Create a boto3 client configured for either Live AWS or the local Moto simulator.
