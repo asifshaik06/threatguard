@@ -15,10 +15,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Set up Python 3.12
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: "3.12"
 
@@ -32,7 +32,8 @@ jobs:
 
       - name: Run route classification, traversal, and HTTP header security suite
         run: |
-          pytest tests/integration/test_security_hardening.py \
+          pytest tests/integration/test_deploy_security_hardening.py \
+                 tests/integration/test_security_hardening.py \
                  tests/integration/test_replay_pipeline.py \
                  tests/unit/test_secret_scanner.py -q
 
@@ -49,23 +50,27 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Build container image
         run: docker build -t threatguard-ci .
 
-      - name: Verify excluded files are absent from image and start with read-only rootfs
+      - name: Verify excluded files are absent and slim runtime bundle is present
         run: |
           docker run --rm --entrypoint python threatguard-ci -c "
-          import os, sys
-          forbidden = ['.env', '.cg_key', 'cg_audit.db', 'datasets/raw', 'docs/private', 'AGENTS.md', '.mcp.json']
+          import os
+          forbidden = [
+              '.env', '.cg_key', 'cg_audit.db', 'datasets/raw', 'docs/private',
+              'AGENTS.md', '.mcp.json', 'models/baseline_v1.joblib', 'models/baseline_v2.joblib'
+          ]
           leaked = [p for p in forbidden if os.path.exists(p)]
           assert not leaked, f'Forbidden paths found in image: {leaked}'
-          print('Container image exclusion check passed.')
+          assert os.path.exists('models/runtime_v2.joblib'), 'runtime_v2.joblib missing from image'
+          print('Container image exclusion and runtime bundle check passed.')
           "
 
       - name: Run Trivy container vulnerability scan
-        uses: aquasecurity/trivy-action@0.29.0
+        uses: aquasecurity/trivy-action@18f2510ee396bbf400402947b394f2dd8c87dbb0 # v0.29.0
         with:
           image-ref: threatguard-ci
           format: table
@@ -74,17 +79,102 @@ jobs:
           vuln-type: os,library
           severity: CRITICAL,HIGH
 
-      - name: Run container smoke test (read-only rootfs + /tmp tmpfs) and OWASP ZAP baseline
+      - name: Run container smoke test (read-only rootfs + request mix + memory/latency budget)
         run: |
           docker run -d --name tg-demo \
             --read-only --tmpfs /tmp:rw,noexec,nosuid,size=64m \
             -e CG_DEMO_MODE=1 \
+            -e CG_SECURE_COOKIES=0 \
+            -e OMP_NUM_THREADS=1 \
+            -e MALLOC_ARENA_MAX=2 \
             -p 127.0.0.1:8000:8000 \
             threatguard-ci
-          for i in $(seq 1 30); do
-            if curl -fsS http://127.0.0.1:8000/healthz; then break; fi
-            sleep 2
-          done
+          python - <<'PY'
+          import http.cookiejar, json, math, re, subprocess, sys, time, urllib.request
+
+          base = "http://127.0.0.1:8000"
+          for _ in range(30):
+              try:
+                  with urllib.request.urlopen(f"{base}/healthz", timeout=2) as r:
+                      if r.status == 200:
+                          break
+              except Exception:
+                  time.sleep(2)
+          else:
+              sys.exit("Container failed /healthz check")
+
+          idle_mem = subprocess.check_output(
+              ["docker", "stats", "--no-stream", "--format", "{{.MemUsage}}", "tg-demo"], text=True
+          ).strip()
+
+          jar = http.cookiejar.CookieJar()
+          opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
+
+          latencies = []
+
+          def req(path, method="GET", csrf=None, payload=None):
+              t0 = time.perf_counter()
+              data = None if payload is None else json.dumps(payload).encode("utf-8")
+              headers = {}
+              if payload is not None:
+                  headers["Content-Type"] = "application/json"
+              if csrf:
+                  headers["X-CSRF-Token"] = csrf
+              r = urllib.request.Request(f"{base}{path}", data=data, headers=headers, method=method)
+              with opener.open(r, timeout=10) as resp:
+                  body = resp.read()
+                  status = resp.status
+              latencies.append(time.perf_counter() - t0)
+              return status, body
+
+          s, _ = req("/")
+          assert s == 200
+          s, sess_raw = req("/api/auth/session")
+          assert s == 200
+          sess = json.loads(sess_raw)
+          assert sess.get("demo_mode") is True and sess.get("role") == "demo", sess
+          csrf = sess.get("csrf_token")
+          assert csrf, "Missing demo CSRF token"
+
+          for path in ("/api/state", "/api/ml", "/api/datasets", "/api/replay/datasets", "/static/app.js"):
+              s, _ = req(path)
+              assert s == 200, (path, s)
+
+          for path, payload in (
+              ("/api/attack/s3", {}),
+              ("/api/scenarios/privesc-excessive-iam/launch", {}),
+              ("/api/replay/splunk_s3_public_bucket", {}),
+              ("/api/cost/demo-scenario/load", {}),
+          ):
+              s, _ = req(path, method="POST", csrf=csrf, payload=payload)
+              assert s in {200, 201}, (path, s)
+
+          ordered = sorted(latencies)
+          p95_idx = min(len(ordered) - 1, math.ceil(0.95 * len(ordered)) - 1)
+          p95 = ordered[p95_idx]
+
+          post_mem_raw = subprocess.check_output(
+              ["docker", "stats", "--no-stream", "--format", "{{.MemUsage}} {{.MemPerc}}", "tg-demo"], text=True
+          ).strip()
+          m = re.match(r"([0-9.]+)\s*([KMG]i?B)", post_mem_raw)
+          if not m:
+              sys.exit(f"Could not parse docker stats memory: {post_mem_raw}")
+          val = float(m.group(1))
+          unit = m.group(2)
+          scale = {
+              "KiB": 1024 / 1e6, "KB": 1e3 / 1e6,
+              "MiB": (1024 ** 2) / 1e6, "MB": 1.0,
+              "GiB": (1024 ** 3) / 1e6, "GB": 1000.0,
+          }[unit]
+          mem_mb = val * scale
+
+          print(f"SMOKE_IDLE_MEM: {idle_mem}")
+          print(f"SMOKE_POST_MIX_MEM: {post_mem_raw} ({mem_mb:.1f} MB)")
+          print(f"SMOKE_REQUEST_COUNT: {len(latencies)} p50={ordered[len(ordered)//2]*1000:.1f}ms p95={p95*1000:.1f}ms max={ordered[-1]*1000:.1f}ms")
+
+          assert mem_mb <= 400.0, f"Memory {mem_mb:.1f} MB exceeded 400 MB budget"
+          assert p95 <= 3.0, f"p95 latency {p95:.3f}s exceeded 3.0 s budget"
+          PY
           curl -fsSI http://127.0.0.1:8000/
           curl -fsSI http://127.0.0.1:8000/api/state
           curl -fsSI http://127.0.0.1:8000/static/app.js
@@ -97,7 +187,7 @@ jobs:
           fi
 
       - name: Run OWASP ZAP baseline scan against CG_DEMO_MODE=1 container
-        uses: zaproxy/action-baseline@v0.12.0
+        uses: zaproxy/action-baseline@66042c8e7e24680119199a017e5b0e8603bf4dae # v0.12.0
         with:
           target: http://127.0.0.1:8000
           docker_name: threatguard-ci

@@ -39,13 +39,15 @@ GEMINI.md
 .mcp.json
 .github
 
-# Large raw archives, research reports, figures, and tests not needed at runtime
+# Large raw archives, training-only bundles, research reports, figures, and tests not needed at runtime
 datasets/raw
 docs/evaluation
 docs/private
 docs/*.png
 docs/multi_seed_results.json
 docs/results_table.md
+models/baseline_v1.joblib
+models/baseline_v2.joblib
 reports
 tests
 scripts/experiments

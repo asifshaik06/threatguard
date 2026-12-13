@@ -19,3 +19,7 @@ services:
         value: "0.0.0.0"
       - key: CG_AUDIT_DB_PATH
         value: "/tmp/cg_audit.db"
+      - key: THREATGUARD_MODEL_PATH
+        value: "/app/models/runtime_v2.joblib"
+      - key: CG_DEMO_IDLE_RESET_SECONDS
+        value: "1800"
