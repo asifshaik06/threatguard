@@ -4,6 +4,7 @@
 - Replaying real attack datasets (Splunk S3 Public Bucket & Splunk Bedrock)
 - Authentication and error handling on replay endpoints
 """
+from pathlib import Path
 import pytest
 from app import app, pipeline, store
 from backend.security import AUTH_HEADER, get_active_api_key
@@ -48,6 +49,10 @@ def test_replay_datasets_listing_api(client):
     assert "splunk_security_scanner" in dataset_ids
 
 
+@pytest.mark.skipif(
+    not Path("datasets/raw/new/splunk_s3_public_bucket.json").is_file(),
+    reason="gitignored raw Splunk replay fixture missing",
+)
 def test_replay_splunk_s3_attack(client, auth_headers):
     resp = client.post("/api/replay/splunk_s3_public_bucket", headers=auth_headers)
     assert resp.status_code == 200
@@ -61,6 +66,10 @@ def test_replay_splunk_s3_attack(client, auth_headers):
     assert audit_res["count"] > 0
 
 
+@pytest.mark.skipif(
+    not Path("datasets/raw/new/splunk_bedrock.json").is_file(),
+    reason="gitignored raw Splunk replay fixture missing",
+)
 def test_replay_splunk_bedrock(client, auth_headers):
     resp = client.post("/api/replay/splunk_bedrock", headers=auth_headers)
     assert resp.status_code == 200
