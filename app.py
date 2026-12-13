@@ -45,6 +45,9 @@ import numpy as np
 import requests
 from sklearn.ensemble import IsolationForest
 
+# Load environment variables from .env (if present) before importing backend modules.
+load_dotenv()
+
 # Internal ThreatGuard modules: AWS safety guards, ingestion, graph, scenarios, ML, replay, security, state, SOC, posture.
 from backend.aws_guard import (
     get_aws_client,
@@ -66,9 +69,11 @@ from backend.security import (
     AUTH_HEADER,
     CSRF_HEADER,
     SESSION_COOKIE_NAME,
+    emit_key_startup_notice,
     get_active_api_key,
     is_authenticated,
     is_csrf_valid,
+    is_demo_mode,
     is_telegram_user_authorized,
     redact_sensitive_data,
     require_auth,
@@ -85,8 +90,6 @@ from backend.soc.models import (
 from backend.soc.store import soc_store
 from backend.state import StateStore
 
-# Load environment variables from .env (if present) before reading operational flags.
-load_dotenv()
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
@@ -1035,6 +1038,17 @@ def auth_session() -> Any:
 @app.post("/api/auth/login")
 def auth_login() -> Any:
     """Authenticate operator and establish a secure, server-managed session with CSRF protection."""
+    if is_demo_mode() and not get_active_api_key():
+        return (
+            jsonify(
+                {
+                    "ok": False,
+                    "error": "Demo mode: operator/admin login is disabled because CG_API_KEY is unset.",
+                }
+            ),
+            403,
+        )
+
     payload = request.get_json(silent=True) or {}
     candidate = (
         payload.get("key") or payload.get("token") or payload.get("password") or ""
@@ -1290,6 +1304,7 @@ def run_server() -> None:
     if TG:
         threading.Thread(target=tg_poll, daemon=True).start()
 
+    emit_key_startup_notice()
     logger.info("Starting ThreatGuard server on port 8000...")
     app.run(port=8000)
 

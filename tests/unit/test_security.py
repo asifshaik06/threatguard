@@ -3,22 +3,29 @@
 - Telegram user verification and callback payload validation
 - Sensitive data redaction
 """
+import os
+import stat
 import pytest
 from flask import Flask, request
 
 from backend.security import (
     AUTH_HEADER,
     MAX_KEY_FILE_BYTES,
+    RE_VALID_KEY_FORMAT,
     SESSION_COOKIE_NAME,
+    _KEY_INIT_STATE,
     _init_active_api_key,
+    emit_key_startup_notice,
     extract_token_from_request,
     get_active_api_key,
     is_authenticated,
+    is_csrf_valid,
     is_telegram_user_authorized,
     load_api_key_from_file,
     redact_sensitive_data,
     set_active_api_key,
     validate_telegram_callback_data,
+    verify_operator_credential,
 )
 
 
@@ -193,13 +200,146 @@ def test_load_api_key_valid_file(tmp_path):
 
 
 def test_init_active_api_key_fallback_on_corrupt(tmp_path, monkeypatch):
-    """Verify _init_active_api_key generates and saves a new key when file is corrupted."""
+    """Verify _init_active_api_key generates and saves a new token_urlsafe(32) key when file is corrupted."""
+    saved_state = dict(_KEY_INIT_STATE)
     monkeypatch.delenv("CG_API_KEY", raising=False)
+    monkeypatch.delenv("CG_DEMO_MODE", raising=False)
     corrupted_file = tmp_path / "corrupt.key"
     corrupted_file.write_text("bad\nkey", encoding="utf-8")
-    new_key = _init_active_api_key(key_file=str(corrupted_file))
-    assert len(new_key) == 48  # secrets.token_hex(24) produces 48 hex chars
-    assert load_api_key_from_file(str(corrupted_file)) == new_key
+    try:
+        new_key = _init_active_api_key(key_file=str(corrupted_file))
+        assert len(new_key) >= 43  # secrets.token_urlsafe(32) produces 43 URL-safe chars
+        assert RE_VALID_KEY_FORMAT.match(new_key)
+        assert load_api_key_from_file(str(corrupted_file)) == new_key
+    finally:
+        _KEY_INIT_STATE.clear()
+        _KEY_INIT_STATE.update(saved_state)
+
+
+def test_init_active_api_key_env_overrides_file(tmp_path, monkeypatch):
+    """Verify CG_API_KEY environment variable takes precedence over .cg_key."""
+    saved_state = dict(_KEY_INIT_STATE)
+    key_file = tmp_path / ".cg_key"
+    file_key = "FileKeyValue_0123456789_abcdef"
+    env_key = "EnvOverrideKey_0123456789_abcdef"
+    key_file.write_text(file_key, encoding="utf-8")
+    monkeypatch.setenv("CG_API_KEY", env_key)
+    monkeypatch.delenv("CG_DEMO_MODE", raising=False)
+    try:
+        resolved = _init_active_api_key(key_file=str(key_file))
+        assert resolved == env_key
+        assert load_api_key_from_file(str(key_file)) == file_key
+    finally:
+        _KEY_INIT_STATE.clear()
+        _KEY_INIT_STATE.update(saved_state)
+
+
+def test_first_run_prints_key_once_and_second_run_does_not_reprint_or_regenerate(
+    tmp_path, monkeypatch, capsys
+):
+    """Verify first-run creation generates a 43+ char random key, prints it once, and subsequent starts never reprint it."""
+    saved_state = dict(_KEY_INIT_STATE)
+    saved_active = get_active_api_key()
+    key_file = tmp_path / ".cg_key"
+    monkeypatch.delenv("CG_API_KEY", raising=False)
+    monkeypatch.delenv("CG_DEMO_MODE", raising=False)
+
+    try:
+        # First start: no .cg_key exists yet
+        first_key = _init_active_api_key(key_file=str(key_file))
+        set_active_api_key(first_key)
+        assert key_file.exists()
+        assert len(first_key) >= 43
+        assert RE_VALID_KEY_FORMAT.match(first_key)
+        if os.name != "nt":
+            mode = stat.S_IMODE(key_file.stat().st_mode)
+            assert mode == 0o600
+
+        emit_key_startup_notice()
+        out_first = capsys.readouterr().out
+        assert str(key_file) in out_first
+        assert "scripts/show_key.py" in out_first
+        assert first_key in out_first
+
+        # Calling notice again in same process must not reprint key
+        emit_key_startup_notice()
+        assert capsys.readouterr().out == ""
+
+        # Second start: .cg_key already exists
+        second_key = _init_active_api_key(key_file=str(key_file))
+        set_active_api_key(second_key)
+        assert second_key == first_key
+
+        emit_key_startup_notice()
+        out_second = capsys.readouterr().out
+        assert str(key_file) in out_second
+        assert "scripts/show_key.py" in out_second
+        assert second_key not in out_second
+    finally:
+        set_active_api_key(saved_active)
+        _KEY_INIT_STATE.clear()
+        _KEY_INIT_STATE.update(saved_state)
+
+
+def test_demo_mode_without_cg_api_key_does_not_create_file_and_rejects_empty_auth(
+    tmp_path, monkeypatch, app
+):
+    """Verify CG_DEMO_MODE=1 skips creating .cg_key and refuses operator/API-key auth when CG_API_KEY is unset."""
+    saved_state = dict(_KEY_INIT_STATE)
+    saved_active = get_active_api_key()
+    key_file = tmp_path / ".cg_key"
+    monkeypatch.setenv("CG_DEMO_MODE", "1")
+    monkeypatch.delenv("CG_API_KEY", raising=False)
+
+    try:
+        resolved = _init_active_api_key(key_file=str(key_file))
+        assert resolved == ""
+        assert not key_file.exists()
+
+        set_active_api_key(resolved)
+        assert verify_operator_credential("") is False
+        assert verify_operator_credential("   ") is False
+        assert verify_operator_credential("any-secret-token") is False
+
+        with app.test_request_context(method="POST", headers={AUTH_HEADER: "   "}):
+            assert is_authenticated(request) is False
+            assert is_csrf_valid(request) is False
+
+        with app.test_request_context(method="POST", headers={"Authorization": "Bearer   "}):
+            assert is_authenticated(request) is False
+            assert is_csrf_valid(request) is False
+    finally:
+        set_active_api_key(saved_active)
+        _KEY_INIT_STATE.clear()
+        _KEY_INIT_STATE.update(saved_state)
+
+
+def test_show_and_generate_key_scripts(tmp_path, monkeypatch, capsys):
+    """Verify helper scripts read existing env/file keys without creating files and generate valid fresh keys."""
+    from scripts.generate_key import generate_api_key
+    from scripts.show_key import resolve_existing_key
+
+    fresh = generate_api_key()
+    assert len(fresh) >= 43
+    assert RE_VALID_KEY_FORMAT.match(fresh)
+
+    # Missing both env and .cg_key must NOT create .cg_key
+    monkeypatch.delenv("CG_API_KEY", raising=False)
+    missing_key, _ = resolve_existing_key(project_root=tmp_path)
+    assert missing_key == ""
+    assert not (tmp_path / ".cg_key").exists()
+
+    # Reads .cg_key when present
+    file_secret = "LocalFileKey_0123456789_abcdef"
+    (tmp_path / ".cg_key").write_text(file_secret, encoding="utf-8")
+    resolved_file_key, _ = resolve_existing_key(project_root=tmp_path)
+    assert resolved_file_key == file_secret
+
+    # CG_API_KEY env var overrides .cg_key
+    env_secret = "EnvPriorityKey_0123456789_abcdef"
+    monkeypatch.setenv("CG_API_KEY", env_secret)
+    resolved_env_key, _ = resolve_existing_key(project_root=tmp_path)
+    assert resolved_env_key == env_secret
 
 
 # ---- Session Store & CSRF Unit Tests ----

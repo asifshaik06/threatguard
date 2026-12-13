@@ -949,6 +949,20 @@ Default `safe_setup()` initializes only minimal baseline simulator assets (`stud
 
 ThreatGuard separates unauthenticated read-only observation from privileged state-modifying operations using constant-time API-key verification, server-managed browser sessions, anti-CSRF validation, and Moto endpoint isolation (`backend/security.py`, `backend/aws_guard.py`).
 
+### Getting Started / Authentication
+
+Choose the setup matching how you run ThreatGuard:
+
+- **Hosted Demo (`CG_DEMO_MODE=1`):** No key is needed to open the dashboard and inspect read-only views (public viewer / observer role). On hosted containers running with `CG_DEMO_MODE=1`, the app will **not** generate or write a `.cg_key` file; operator/admin login stays disabled unless you explicitly set `CG_API_KEY` in the host environment.
+- **Run Locally (`python app.py`):** When `CG_API_KEY` is unset and no `.cg_key` exists, first startup generates a cryptographically random 32-byte URL-safe key (`secrets.token_urlsafe(32)`), saves it to `.cg_key` (gitignored, owner-only permissions where supported by the OS), and prints one startup message containing the `.cg_key` path, how to read it later, and the initial key (shown on first creation only). Later starts do not regenerate or reprint the key; inspect it anytime with:
+  ```powershell
+  python scripts/show_key.py
+  ```
+- **Your Own Deployment (Render, Docker, VPS):** Generate a fresh key offline and inject it as a secret environment variable named `CG_API_KEY` (which always overrides `.cg_key`):
+  ```powershell
+  python scripts/generate_key.py
+  ```
+
 ### 21.1 Core Concepts: Master API Key, Operator Credential, and Session Cookie
 
 Understanding the security model requires distinguishing between the four tokens used in ThreatGuard:
@@ -988,14 +1002,19 @@ All state-modifying `POST` endpoints decorated with `@require_auth` reject unaut
 ### 21.5 Operator Credential Configuration, Storage, and Generation Procedure
 
 1. **Automatic Credential Initialization (`backend/security.py`):**
-   At module import, `_init_active_api_key()` resolves `_ACTIVE_API_KEY` in the following order:
-   - Environment variable `CG_API_KEY`: Adopted if non-empty and matching `^[A-Za-z0-9_\-]{16,256}$`.
+   At startup, `_init_active_api_key()` resolves `_ACTIVE_API_KEY` in the following order:
+   - Environment variable `CG_API_KEY`: Always takes precedence over `.cg_key` if non-empty and matching `^[A-Za-z0-9_\-]{16,256}$`.
+   - Hosted demo guard (`CG_DEMO_MODE=1`): When enabled without `CG_API_KEY`, `.cg_key` is never generated or read, `_ACTIVE_API_KEY` remains disabled (`""`), and `POST /api/auth/login` refuses admin login.
    - Local secret file `.cg_key`: Loaded from project root if present, non-empty, `<= 1024` bytes, and matching `RE_VALID_KEY_FORMAT`.
-   - Dynamic token generation: If neither is valid, generates `secrets.token_hex(24)` (48 hex characters / 192 bits) and writes it to `.cg_key` using standard Python file open (`open(key_file, "w", encoding="utf-8")`; POSIX `0600` permissions are **not** explicitly enforced in code, so operators on multi-user hosts should restrict file permissions manually or pass `CG_API_KEY` via environment).
-2. **Explicit Operator Key Configuration:**
-   Set `CG_API_KEY` in `.env` or your shell environment before launching `app.py`:
+   - Dynamic token generation: If neither env nor `.cg_key` provides a valid key (and `CG_DEMO_MODE` is not active), generates `secrets.token_urlsafe(32)` (43 URL-safe characters / 256 bits) and writes it to `.cg_key` with owner-only `0o600` permissions where supported by the OS. `run_server()` prints one clear startup message indicating `.cg_key` and `python scripts/show_key.py`, showing the secret once on first creation and never on subsequent starts.
+2. **Explicit Operator Key Configuration & Helpers:**
+   Generate a fresh key with `python scripts/generate_key.py` and set `CG_API_KEY` in `.env` or your host environment secrets before launching `app.py`:
    ```powershell
-   $env:CG_API_KEY = "<your-16-to-256-char-operator-token>"
+   $env:CG_API_KEY = (python scripts/generate_key.py)
+   ```
+   To inspect the active local key (`CG_API_KEY` or `.cg_key`) without starting the server, run:
+   ```powershell
+   python scripts/show_key.py
    ```
 3. **Credential Storage Safety Rules:**
    - `.cg_key` and `.env` are excluded from Git tracking via `.gitignore`.
@@ -1111,7 +1130,8 @@ pip install -r requirements.txt
 | `CG_DRY_RUN` | `0` | Enables dry-run mode preventing cloud mutations in guarded remediations/attacks. |
 | `CG_ALLOW_LIVE_SETUP` | `0` | Must be explicitly set to `1` to permit `safe_setup()` provisioning when `CG_LIVE_AWS=1`. |
 | `CG_MASK_IDS` | `1` | Masks 12-digit account IDs, AWS keys, and Telegram tokens in logs/audit strings. |
-| `CG_API_KEY` | *(empty -> auto-generated)* | Optional static operator token; if empty/unset, generated into `.cg_key`. |
+| `CG_API_KEY` | *(empty -> auto-generated)* | Static operator token overriding `.cg_key`; required for admin login when `CG_DEMO_MODE=1`. |
+| `CG_DEMO_MODE` | `0` | Set to `1` on hosted demos: skips creating `.cg_key` and refuses admin login unless `CG_API_KEY` is set. |
 | `CG_BUCKET` | `student-records-demo` | Baseline S3 bucket initialized by `safe_setup()`. |
 | `AWS_ENDPOINT_URL` | `http://127.0.0.1:5000` *(optional override)* | Local Moto simulator URL validated by `backend/aws_guard.py`. |
 | `AWS_PROFILE` | *(commented out)* | Optional AWS CLI profile name for live AWS mode only. |

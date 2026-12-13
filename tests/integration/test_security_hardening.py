@@ -11,6 +11,7 @@ Verifies:
 - Operator logout invalidates the session and expires the session cookie.
 - Programmatic API key header authentication continues to function without CSRF requirement.
 """
+import logging
 import pytest
 from app import app as flask_app
 from backend.security import (
@@ -19,6 +20,7 @@ from backend.security import (
     SESSION_COOKIE_NAME,
     get_active_api_key,
     session_store,
+    set_active_api_key,
 )
 
 
@@ -229,3 +231,46 @@ def test_programmatic_api_key_header_bypasses_browser_csrf(client, active_key, m
     resp = client.post("/api/attack/s3", headers={AUTH_HEADER: active_key})
     assert resp.status_code == 200
     assert resp.get_json().get("ok") is True
+
+
+def test_demo_mode_refuses_admin_login_without_cg_api_key(client, monkeypatch):
+    """Verify POST /api/auth/login is refused when CG_DEMO_MODE=1 and CG_API_KEY is unset."""
+    saved_key = get_active_api_key()
+    monkeypatch.setenv("CG_DEMO_MODE", "1")
+    monkeypatch.delenv("CG_API_KEY", raising=False)
+    set_active_api_key("")
+    try:
+        resp = client.post("/api/auth/login", json={"key": saved_key})
+        assert resp.status_code == 403
+        data = resp.get_json()
+        assert data["ok"] is False
+        assert "Demo mode" in data["error"]
+
+        blank_resp = client.post("/api/auth/login", json={"key": "   "})
+        assert blank_resp.status_code == 403
+    finally:
+        set_active_api_key(saved_key)
+
+
+def test_api_key_never_appears_in_http_responses_or_logs(client, active_key, caplog):
+    """Verify the active operator API key never appears in HTTP responses or log records."""
+    caplog.set_level(logging.DEBUG)
+
+    routes = ["/", "/api/state", "/api/auth/session", "/api/audit", "/api/ml"]
+    for route in routes:
+        resp = client.get(route)
+        assert resp.status_code == 200
+        assert active_key.encode("utf-8") not in resp.data
+        assert active_key not in resp.headers.get("Set-Cookie", "")
+
+    # Exercise both failed and successful login responses
+    bad_login = client.post("/api/auth/login", json={"key": "wrong-secret-key"})
+    assert bad_login.status_code == 401
+    assert active_key.encode("utf-8") not in bad_login.data
+
+    good_login = client.post("/api/auth/login", json={"key": active_key})
+    assert good_login.status_code == 200
+    assert active_key.encode("utf-8") not in good_login.data
+    assert active_key not in good_login.headers.get("Set-Cookie", "")
+
+    assert active_key not in caplog.text

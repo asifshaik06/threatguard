@@ -49,24 +49,156 @@ def load_api_key_from_file(key_file: str) -> Optional[str]:
         return None
 
 
-def _init_active_api_key(key_file: Optional[str] = None) -> str:
+# Active key initialization state (updated by _init_active_api_key)
+_KEY_INIT_STATE: Dict[str, Any] = {
+    "source": "uninitialized",
+    "key_file": os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".cg_key"),
+    "created": False,
+    "announced": False,
+}
+
+
+def is_demo_mode() -> bool:
+    """Return True when ThreatGuard is running in hosted demo mode (CG_DEMO_MODE=1)."""
+    return os.getenv("CG_DEMO_MODE", "").strip().lower() in {"1", "true", "yes"}
+
+
+def _default_key_file_path() -> str:
+    """Return the canonical project-root .cg_key file path."""
+    return os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".cg_key")
+
+
+def _write_key_file_owner_only(key_file: str, key: str) -> None:
+    """Persist API key to disk with owner-only permissions where supported by the OS."""
+    parent = os.path.dirname(os.path.abspath(key_file))
+    if parent:
+        os.makedirs(parent, exist_ok=True)
+    fd = os.open(key_file, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(key)
+    try:
+        os.chmod(key_file, 0o600)
+    except OSError:
+        pass
+
+
+def _format_startup_key_message(
+    source: str,
+    key_file: str,
+    key: str = "",
+    include_secret_on_create: bool = False,
+) -> str:
+    """Build the single console startup message describing operator key resolution."""
+    if source == "demo_disabled":
+        return (
+            "[ThreatGuard Auth] Demo mode active (CG_DEMO_MODE=1) without CG_API_KEY: "
+            "operator/admin login is disabled and no .cg_key file was created."
+        )
+    if source == "env":
+        return "[ThreatGuard Auth] Operator API key loaded from CG_API_KEY environment variable."
+    if source == "generated" and include_secret_on_create and key:
+        return (
+            f"[ThreatGuard Auth] Generated new operator API key in {key_file} "
+            f"(read later with `python scripts/show_key.py`). "
+            f"One-time key (shown on first creation only): {key}"
+        )
+    return (
+        f"[ThreatGuard Auth] Using operator API key in {key_file} "
+        f"(read with `python scripts/show_key.py`)."
+    )
+
+
+def emit_key_startup_notice(force: bool = False) -> None:
+    """Print one clear startup message showing where the key lives and how to read it.
+
+    Prints the key itself only on first creation (and never again on later starts or repeat calls).
+    """
+    if _KEY_INIT_STATE.get("announced") and not force:
+        return
+    include_secret = (
+        _KEY_INIT_STATE.get("source") == "generated"
+        and bool(_KEY_INIT_STATE.get("created"))
+        and not bool(_KEY_INIT_STATE.get("announced"))
+    )
+    msg = _format_startup_key_message(
+        source=str(_KEY_INIT_STATE.get("source", "file")),
+        key_file=str(_KEY_INIT_STATE.get("key_file", _default_key_file_path())),
+        key=_ACTIVE_API_KEY,
+        include_secret_on_create=include_secret,
+    )
+    print(msg, flush=True)
+    _KEY_INIT_STATE["announced"] = True
+    _KEY_INIT_STATE["created"] = False
+
+
+def get_key_init_state() -> Dict[str, Any]:
+    """Return metadata describing how the active API key was resolved."""
+    return dict(_KEY_INIT_STATE)
+
+
+def _init_active_api_key(key_file: Optional[str] = None, announce: bool = False) -> str:
     """Initialize active API key from environment, persistent project file, or new token."""
-    if _CONFIGURED_API_KEY and RE_VALID_KEY_FORMAT.match(_CONFIGURED_API_KEY.strip()):
-        return _CONFIGURED_API_KEY.strip()
+    resolved_file = key_file or _default_key_file_path()
+    env_key = os.getenv("CG_API_KEY")
+    if env_key is None and key_file is None:
+        env_key = _CONFIGURED_API_KEY
 
-    if key_file is None:
-        key_file = os.path.join(os.path.dirname(os.path.dirname(__file__)), ".cg_key")
+    if env_key and RE_VALID_KEY_FORMAT.match(env_key.strip()):
+        key = env_key.strip()
+        _KEY_INIT_STATE.update(
+            {"source": "env", "key_file": resolved_file, "created": False, "announced": False}
+        )
+        if announce:
+            print(_format_startup_key_message("env", resolved_file), flush=True)
+            _KEY_INIT_STATE["announced"] = True
+        return key
 
-    existing_key = load_api_key_from_file(key_file)
+    if is_demo_mode():
+        # Hosted demo mode: never create or write .cg_key; admin access requires CG_API_KEY env var.
+        _KEY_INIT_STATE.update(
+            {
+                "source": "demo_disabled",
+                "key_file": resolved_file,
+                "created": False,
+                "announced": False,
+            }
+        )
+        if announce:
+            print(_format_startup_key_message("demo_disabled", resolved_file), flush=True)
+            _KEY_INIT_STATE["announced"] = True
+        return ""
+
+    existing_key = load_api_key_from_file(resolved_file)
     if existing_key:
+        _KEY_INIT_STATE.update(
+            {"source": "file", "key_file": resolved_file, "created": False, "announced": False}
+        )
+        if announce:
+            print(_format_startup_key_message("file", resolved_file), flush=True)
+            _KEY_INIT_STATE["announced"] = True
         return existing_key
 
-    new_key = secrets.token_hex(24)
+    new_key = secrets.token_urlsafe(32)
     try:
-        with open(key_file, "w", encoding="utf-8") as f:
-            f.write(new_key)
+        _write_key_file_owner_only(resolved_file, new_key)
     except Exception:
         pass
+
+    _KEY_INIT_STATE.update(
+        {"source": "generated", "key_file": resolved_file, "created": True, "announced": False}
+    )
+    if announce:
+        print(
+            _format_startup_key_message(
+                "generated",
+                resolved_file,
+                key=new_key,
+                include_secret_on_create=True,
+            ),
+            flush=True,
+        )
+        _KEY_INIT_STATE["announced"] = True
+        _KEY_INIT_STATE["created"] = False
     return new_key
 
 
@@ -142,11 +274,19 @@ class SessionStore:
 session_store = SessionStore()
 
 
+def _matches_active_key(token: Optional[str]) -> bool:
+    """Return True if active API key is configured and token matches in constant time."""
+    if not _ACTIVE_API_KEY or not token or not isinstance(token, str):
+        return False
+    stripped = token.strip()
+    if not stripped:
+        return False
+    return secrets.compare_digest(stripped, _ACTIVE_API_KEY)
+
+
 def verify_operator_credential(candidate: str) -> bool:
     """Verify submitted operator credentials against active master API key in constant time."""
-    if not candidate or not isinstance(candidate, str):
-        return False
-    return secrets.compare_digest(candidate.strip(), _ACTIVE_API_KEY)
+    return _matches_active_key(candidate)
 
 
 # Redaction patterns
@@ -190,27 +330,27 @@ def extract_token_from_request(req: Request) -> Optional[str]:
 def is_authenticated(req: Request) -> bool:
     """Verify whether incoming request contains valid operator credentials or active session."""
     # 1. Direct X-API-Key header check (constant-time)
-    api_key = req.headers.get(AUTH_HEADER)
-    if api_key and secrets.compare_digest(api_key.strip(), _ACTIVE_API_KEY):
+    if _matches_active_key(req.headers.get(AUTH_HEADER)):
         return True
 
     # 2. Bearer Authorization header check (constant-time)
     auth_header = req.headers.get("Authorization")
     if auth_header and auth_header.startswith(BEARER_PREFIX):
-        token = auth_header[len(BEARER_PREFIX):].strip()
-        if secrets.compare_digest(token, _ACTIVE_API_KEY):
+        token = auth_header[len(BEARER_PREFIX):]
+        if _matches_active_key(token):
             return True
 
     # 3. Session cookie check against server-managed SessionStore
     cookie_token = req.cookies.get(SESSION_COOKIE_NAME)
     if cookie_token:
         c_val = cookie_token.strip()
-        sess = session_store.get_session(c_val)
-        if sess is not None:
-            return True
-        # Backwards-compatible test harness check
-        if secrets.compare_digest(c_val, _ACTIVE_API_KEY):
-            return True
+        if c_val:
+            sess = session_store.get_session(c_val)
+            if sess is not None:
+                return True
+            # Backwards-compatible test harness check
+            if _matches_active_key(c_val):
+                return True
 
     return False
 
@@ -222,29 +362,30 @@ def is_csrf_valid(req: Request) -> bool:
     - Session cookie requests MUST include an X-CSRF-Token header matching the session CSRF secret.
     """
     # 1. API Key or Bearer header authentication is CSRF-exempt
-    api_key = req.headers.get(AUTH_HEADER)
-    if api_key and secrets.compare_digest(api_key.strip(), _ACTIVE_API_KEY):
+    if _matches_active_key(req.headers.get(AUTH_HEADER)):
         return True
 
     auth_header = req.headers.get("Authorization")
     if auth_header and auth_header.startswith(BEARER_PREFIX):
-        token = auth_header[len(BEARER_PREFIX):].strip()
-        if secrets.compare_digest(token, _ACTIVE_API_KEY):
+        token = auth_header[len(BEARER_PREFIX):]
+        if _matches_active_key(token):
             return True
 
     # 2. Session cookie authentication requires CSRF header validation
     cookie_token = req.cookies.get(SESSION_COOKIE_NAME)
     if cookie_token:
-        sess = session_store.get_session(cookie_token.strip())
-        if sess is not None:
-            csrf_header = req.headers.get(CSRF_HEADER)
-            if not csrf_header:
-                return False
-            return secrets.compare_digest(csrf_header.strip(), sess.get("csrf_token", ""))
+        c_val = cookie_token.strip()
+        if c_val:
+            sess = session_store.get_session(c_val)
+            if sess is not None:
+                csrf_header = req.headers.get(CSRF_HEADER)
+                if not csrf_header:
+                    return False
+                return secrets.compare_digest(csrf_header.strip(), sess.get("csrf_token", ""))
 
-        # Backwards-compatible direct key check for test harness
-        if secrets.compare_digest(cookie_token.strip(), _ACTIVE_API_KEY):
-            return True
+            # Backwards-compatible direct key check for test harness
+            if _matches_active_key(c_val):
+                return True
 
     return False
 
@@ -336,4 +477,7 @@ def redact_sensitive_data(text: str, mask_enabled: bool = True) -> str:
     text = RE_ACCESS_KEY.sub("AKIA****************", text)
     # Redact Telegram bot tokens
     text = RE_TELEGRAM_TOKEN.sub("<telegram-token>", text)
+    # Redact active operator API key if present
+    if _ACTIVE_API_KEY and _ACTIVE_API_KEY in text:
+        text = text.replace(_ACTIVE_API_KEY, "<redacted-api-key>")
     return text
